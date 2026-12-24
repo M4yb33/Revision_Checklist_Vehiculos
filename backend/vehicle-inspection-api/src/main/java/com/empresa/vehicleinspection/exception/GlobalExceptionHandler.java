@@ -18,6 +18,12 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import java.time.Instant;
 import java.util.List;
 
+/**
+ * Global REST exception handler that formats all errors into {@link ApiErrorResponse}.
+ *
+ * <p>Hides stack traces, SQL constraints, and internal details from API responses while keeping
+ * diagnostic details in server logs.
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -41,14 +47,29 @@ public class GlobalExceptionHandler {
                 .stream()
                 .map(error -> new ApiErrorResponse.FieldErrorDetail(
                         error.getField(),
-                        error.getDefaultMessage() != null ? error.getDefaultMessage() : "Valor invalido"
+                        error.getDefaultMessage() != null ? error.getDefaultMessage() : "Valor inválido."
                 ))
                 .toList();
+
+        boolean hasMissingRequired = ex.getBindingResult()
+                .getFieldErrors()
+                .stream()
+                .anyMatch(error -> "NotBlank".equals(error.getCode())
+                        || "NotNull".equals(error.getCode())
+                        || "NotEmpty".equals(error.getCode()));
+        boolean hasInvalidCedula = ex.getBindingResult()
+                .getFieldErrors()
+                .stream()
+                .anyMatch(error -> "ValidEcuadorianId".equals(error.getCode()));
+
+        String message = hasMissingRequired
+                ? "Completa los campos obligatorios."
+                : (hasInvalidCedula ? "La cédula ingresada no es válida." : "Revisa los datos ingresados.");
 
         return buildResponse(
                 HttpStatus.BAD_REQUEST,
                 "VALIDATION_ERROR",
-                "Los datos enviados contienen errores de validacion.",
+                message,
                 request,
                 fieldErrors
         );
@@ -162,7 +183,7 @@ public class GlobalExceptionHandler {
         return buildResponse(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "INTERNAL_ERROR",
-                "Ha ocurrido un error interno inesperado.",
+                "Ocurrió un error interno. Intenta nuevamente.",
                 request,
                 List.of()
         );

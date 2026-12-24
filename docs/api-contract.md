@@ -94,14 +94,14 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 
 ## 4. Detalle de endpoints — Persona A
 
-### 1. `POST /api/v1/auth/login` — Iniciar sesión
+### 1. `POST /api/v1/auth/login` — Iniciar sesión con cédula ecuatoriana
 - **Responsable:** Persona A | **Auth:** Público
 
 **Entrada:**
 ```json
 {
-  "username": "inspector1",
-  "password": "Revisor123*"
+  "identification": "0100000017",
+  "password": "CONTRASENA_DE_PRUEBA"
 }
 ```
 
@@ -113,32 +113,40 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
   "expiresIn": 43200,
   "user": {
     "id": 1,
-    "username": "inspector1",
-    "fullName": "Carlos Andres Mendoza Paredes",
-    "role": "INSPECTOR"
+    "identification": "0100000017",
+    "firstName": "Carlos Andres",
+    "lastName": "Mendoza Paredes",
+    "email": "inspector1@empresa.local",
+    "phone": "0991112233",
+    "role": "INSPECTOR",
+    "active": true
   }
 }
 ```
 
-- **Validaciones:** `username` y `password` obligatorios (no vacíos); el usuario debe existir, estar `ACTIVE` y coincidir con `pwd_usr` (BCrypt). Emite JWT con vigencia de **12 horas** (`43200` segundos) sin refresh token. Nunca devolver `passwordHash`.
-- **Errores:** `400` (campos vacíos), `401` (credenciales inválidas), `403` (usuario `INACTIVE`), `500`.
+- **Validaciones:** `identification` (cédula ecuatoriana matemáticamente válida de 10 dígitos con verificación oficial de provincia `01..24`/`30`, tercer dígito `0..5` y dígito verificador Módulo 10) y `password` obligatorios. El usuario debe existir en `users` (`nid_usr`), tener rol **`INSPECTOR`** (acceso exclusivo para inspectores), estar `ACTIVE` y coincidir con `pwd_usr` (BCrypt). Emite JWT HS256 con vigencia de **12 horas** (`43200` segundos) sin refresh token y sin datos personales innecesarios en el payload. Nunca devolver `passwordHash`.
+- **Errores:** `400` (`La cédula ingresada no es válida.` / `Completa los campos obligatorios.`), `401` (`Credenciales inválidas.` para cédula no registrada, contraseña incorrecta o cuenta inactiva, evitando enumeración de cuentas), `403` (`No se puede acceder con estas credenciales.` para rol diferente de `INSPECTOR`), `500` (`Ocurrió un error interno. Intenta nuevamente.`).
 
 ---
 
-### 2. `GET /api/v1/auth/me` — Usuario actual
+### 2. `GET /api/v1/auth/me` — Perfil del inspector autenticado
 - **Responsable:** Persona A | **Auth:** `INSPECTOR`
 
 **Salida (`200 OK`):**
 ```json
 {
   "id": 1,
-  "username": "inspector1",
-  "fullName": "Carlos Andres Mendoza Paredes",
-  "role": "INSPECTOR"
+  "identification": "0100000017",
+  "firstName": "Carlos Andres",
+  "lastName": "Mendoza Paredes",
+  "email": "inspector1@empresa.local",
+  "phone": "0991112233",
+  "role": "INSPECTOR",
+  "active": true
 }
 ```
 
-- **Validaciones:** token vigente y usuario `ACTIVE`. Si el token expiró sin conexión, el cliente móvil conserva sus datos locales y solicita nuevo login antes de sincronizar.
+- **Validaciones:** consulta los datos vigentes del inspector directamente en PostgreSQL usando el usuario autenticado del contexto de seguridad (nunca se limita a claims del JWT). Si la cuenta fue eliminada o desactivada (`401`) o dejó de tener rol `INSPECTOR` (`403`) después de emitir el token, bloquea el acceso. Si el token expiró sin conexión, el cliente móvil conserva sus datos locales y solicita nuevo login antes de sincronizar.
 - **Errores:** `401`, `403`, `500`.
 
 ---
