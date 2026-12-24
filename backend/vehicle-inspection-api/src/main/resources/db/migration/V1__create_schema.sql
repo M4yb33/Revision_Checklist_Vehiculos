@@ -1,208 +1,209 @@
 -- ==============================================================================
--- V1: Esquema base del sistema de checklist de revision de vehiculos
--- Orden de creacion segun dependencias referenciales (sin ON DELETE CASCADE)
+-- V1: Base schema for the vehicle inspection checklist system
+-- Creation order follows referential dependencies (no ON DELETE CASCADE)
+-- Column convention: <3-letter attr>_<3-letter table code>, FKs <ref_key>_fk
 -- ==============================================================================
 
--- 1. SUCURSAL
-CREATE TABLE sucursal (
-    id_suc  BIGSERIAL PRIMARY KEY,
-    nom_suc VARCHAR(100) NOT NULL,
-    dir_suc VARCHAR(200) NOT NULL
+-- 1. BRANCHES (bra)
+CREATE TABLE branches (
+    id_bra  BIGSERIAL PRIMARY KEY,
+    nam_bra VARCHAR(100) NOT NULL,
+    adr_bra VARCHAR(200) NOT NULL
 );
 
--- 2. DEPARTAMENTO
-CREATE TABLE departamento (
-    id_dep     BIGSERIAL PRIMARY KEY,
-    nom_dep    VARCHAR(100) NOT NULL,
-    jef_dep    VARCHAR(120),
-    id_suc_per BIGINT NOT NULL,
-    CONSTRAINT fk_departamento_sucursal
-        FOREIGN KEY (id_suc_per) REFERENCES sucursal (id_suc)
+-- 2. DEPARTMENTS (dep)
+CREATE TABLE departments (
+    id_dep    BIGSERIAL PRIMARY KEY,
+    nam_dep   VARCHAR(100) NOT NULL,
+    mgr_dep   VARCHAR(120),
+    id_bra_fk BIGINT NOT NULL,
+    CONSTRAINT fk_departments_id_bra_fk
+        FOREIGN KEY (id_bra_fk) REFERENCES branches (id_bra)
 );
 
-CREATE INDEX idx_departamento_id_suc_per ON departamento (id_suc_per);
+CREATE INDEX idx_departments_id_bra_fk ON departments (id_bra_fk);
 
--- 3. VEHICULOS
-CREATE TABLE vehiculos (
-    id_veh      BIGSERIAL PRIMARY KEY,
-    num_veh     VARCHAR(30)  NOT NULL,
-    pla_veh     VARCHAR(20)  NOT NULL,
-    mod_veh     VARCHAR(100) NOT NULL,
-    cha_veh     VARCHAR(50)  NOT NULL,
-    col_veh     VARCHAR(40)  NOT NULL,
-    anio_veh    INTEGER      NOT NULL,
-    est_veh     VARCHAR(20)  NOT NULL,
-    fec_reg_veh DATE         NOT NULL,
-    mot_veh     VARCHAR(50)  NOT NULL,
-    cap_pas_veh INTEGER      NOT NULL,
-    CONSTRAINT uq_vehiculos_num_veh UNIQUE (num_veh),
-    CONSTRAINT uq_vehiculos_pla_veh UNIQUE (pla_veh),
-    CONSTRAINT ck_vehiculos_est_veh CHECK (est_veh IN ('ACTIVO', 'INACTIVO')),
-    CONSTRAINT ck_vehiculos_cap_pas_veh CHECK (cap_pas_veh > 0)
+-- 3. VEHICLES (veh)
+CREATE TABLE vehicles (
+    id_veh  BIGSERIAL PRIMARY KEY,
+    num_veh VARCHAR(30)  NOT NULL,
+    plt_veh VARCHAR(20)  NOT NULL,
+    mod_veh VARCHAR(100) NOT NULL,
+    chs_veh VARCHAR(50)  NOT NULL,
+    col_veh VARCHAR(40)  NOT NULL,
+    yea_veh INTEGER      NOT NULL,
+    sta_veh VARCHAR(20)  NOT NULL,
+    reg_veh DATE         NOT NULL,
+    eng_veh VARCHAR(50)  NOT NULL,
+    cap_veh INTEGER      NOT NULL,
+    CONSTRAINT uq_vehicles_num_veh UNIQUE (num_veh),
+    CONSTRAINT uq_vehicles_plt_veh UNIQUE (plt_veh),
+    CONSTRAINT ck_vehicles_sta_veh CHECK (sta_veh IN ('ACTIVE', 'INACTIVE')),
+    CONSTRAINT ck_vehicles_cap_veh CHECK (cap_veh > 0)
 );
 
--- 4. CONDUCTOR
-CREATE TABLE conductor (
-    id_con   BIGSERIAL PRIMARY KEY,
-    ced_con  VARCHAR(20) NOT NULL,
-    nom1_con VARCHAR(50) NOT NULL,
-    nom2_con VARCHAR(50),
-    ape1_con VARCHAR(50) NOT NULL,
-    ape2_con VARCHAR(50),
-    lic_con  VARCHAR(30) NOT NULL,
-    CONSTRAINT uq_conductor_ced_con UNIQUE (ced_con)
+-- 4. DRIVERS (drv)
+CREATE TABLE drivers (
+    id_drv  BIGSERIAL PRIMARY KEY,
+    nid_drv VARCHAR(20) NOT NULL,
+    fnm_drv VARCHAR(50) NOT NULL,
+    mnm_drv VARCHAR(50),
+    lnm_drv VARCHAR(50) NOT NULL,
+    slm_drv VARCHAR(50),
+    lic_drv VARCHAR(30) NOT NULL,
+    CONSTRAINT uq_drivers_nid_drv UNIQUE (nid_drv)
 );
 
--- 5. USUARIO
-CREATE TABLE usuario (
-    id_usu         BIGSERIAL PRIMARY KEY,
-    ced_usu        VARCHAR(20)  NOT NULL,
-    nom1_usu       VARCHAR(50)  NOT NULL,
-    nom2_usu       VARCHAR(50),
-    ape1_usu       VARCHAR(50)  NOT NULL,
-    ape2_usu       VARCHAR(50),
-    cel_usu        VARCHAR(20),
-    cor_usu        VARCHAR(120) NOT NULL,
-    login_usu      VARCHAR(50)  NOT NULL,
-    clave_hash_usu VARCHAR(100) NOT NULL,
-    rol_usu        VARCHAR(20)  NOT NULL,
-    est_usu        VARCHAR(20)  NOT NULL,
-    CONSTRAINT uq_usuario_ced_usu UNIQUE (ced_usu),
-    CONSTRAINT uq_usuario_login_usu UNIQUE (login_usu),
-    CONSTRAINT ck_usuario_rol_usu CHECK (rol_usu IN ('REVISOR')),
-    CONSTRAINT ck_usuario_est_usu CHECK (est_usu IN ('ACTIVO', 'INACTIVO'))
+-- 5. USERS (usr)
+CREATE TABLE users (
+    id_usr  BIGSERIAL PRIMARY KEY,
+    nid_usr VARCHAR(20)  NOT NULL,
+    fnm_usr VARCHAR(50)  NOT NULL,
+    mnm_usr VARCHAR(50),
+    lnm_usr VARCHAR(50)  NOT NULL,
+    slm_usr VARCHAR(50),
+    phn_usr VARCHAR(20),
+    eml_usr VARCHAR(120) NOT NULL,
+    unm_usr VARCHAR(50)  NOT NULL,
+    pwd_usr VARCHAR(100) NOT NULL,
+    rol_usr VARCHAR(20)  NOT NULL,
+    sta_usr VARCHAR(20)  NOT NULL,
+    CONSTRAINT uq_users_nid_usr UNIQUE (nid_usr),
+    CONSTRAINT uq_users_unm_usr UNIQUE (unm_usr),
+    CONSTRAINT ck_users_rol_usr CHECK (rol_usr IN ('INSPECTOR')),
+    CONSTRAINT ck_users_sta_usr CHECK (sta_usr IN ('ACTIVE', 'INACTIVE'))
 );
 
--- 6. ITEM_REVISION
-CREATE TABLE item_revision (
-    id_ite_rev  BIGSERIAL PRIMARY KEY,
-    num_ite_rev INTEGER      NOT NULL,
-    det_ite_rev VARCHAR(200) NOT NULL,
-    est_ite_rev VARCHAR(20)  NOT NULL,
-    CONSTRAINT ck_item_revision_num_ite_rev CHECK (num_ite_rev > 0),
-    CONSTRAINT ck_item_revision_est_ite_rev CHECK (est_ite_rev IN ('ACTIVO', 'INACTIVO'))
+-- 6. CHECKLIST_ITEMS (cit)
+CREATE TABLE checklist_items (
+    id_cit  BIGSERIAL PRIMARY KEY,
+    num_cit INTEGER      NOT NULL,
+    des_cit VARCHAR(200) NOT NULL,
+    sta_cit VARCHAR(20)  NOT NULL,
+    CONSTRAINT ck_checklist_items_num_cit CHECK (num_cit > 0),
+    CONSTRAINT ck_checklist_items_sta_cit CHECK (sta_cit IN ('ACTIVE', 'INACTIVE'))
 );
 
--- 7. VERSION_CHECKLIST
--- id_usu_per admite NULL para la carga inicial de la version 1 del checklist.
-CREATE TABLE version_checklist (
-    id_ver     BIGSERIAL PRIMARY KEY,
-    num_ver    INTEGER   NOT NULL,
-    fec_ver    TIMESTAMP NOT NULL,
-    id_usu_per BIGINT,
-    CONSTRAINT uq_version_checklist_num_ver UNIQUE (num_ver),
-    CONSTRAINT ck_version_checklist_num_ver CHECK (num_ver > 0),
-    CONSTRAINT fk_version_checklist_usuario
-        FOREIGN KEY (id_usu_per) REFERENCES usuario (id_usu)
+-- 7. CHECKLIST_VERSIONS (cvr)
+-- id_usr_cre_fk allows NULL for the initial version 1 checklist seed.
+CREATE TABLE checklist_versions (
+    id_cvr        BIGSERIAL PRIMARY KEY,
+    num_cvr       INTEGER   NOT NULL,
+    cre_cvr       TIMESTAMP NOT NULL,
+    id_usr_cre_fk BIGINT,
+    CONSTRAINT uq_checklist_versions_num_cvr UNIQUE (num_cvr),
+    CONSTRAINT ck_checklist_versions_num_cvr CHECK (num_cvr > 0),
+    CONSTRAINT fk_checklist_versions_id_usr_cre_fk
+        FOREIGN KEY (id_usr_cre_fk) REFERENCES users (id_usr)
 );
 
-CREATE INDEX idx_version_checklist_id_usu_per ON version_checklist (id_usu_per);
+CREATE INDEX idx_checklist_versions_id_usr_cre_fk ON checklist_versions (id_usr_cre_fk);
 
--- 8. CAMBIO_CHECKLIST
-CREATE TABLE cambio_checklist (
-    id_cam         BIGSERIAL PRIMARY KEY,
-    id_ver_per     BIGINT      NOT NULL,
-    id_ite_rev_per BIGINT      NOT NULL,
-    tipo_cambio    VARCHAR(20) NOT NULL,
-    CONSTRAINT uq_cambio_checklist_ver_ite UNIQUE (id_ver_per, id_ite_rev_per),
-    CONSTRAINT ck_cambio_checklist_tipo_cambio CHECK (tipo_cambio IN ('AGREGADO', 'MODIFICADO', 'ELIMINADO')),
-    CONSTRAINT fk_cambio_checklist_version
-        FOREIGN KEY (id_ver_per) REFERENCES version_checklist (id_ver),
-    CONSTRAINT fk_cambio_checklist_item
-        FOREIGN KEY (id_ite_rev_per) REFERENCES item_revision (id_ite_rev)
+-- 8. CHECKLIST_CHANGES (cch)
+CREATE TABLE checklist_changes (
+    id_cch    BIGSERIAL PRIMARY KEY,
+    id_cvr_fk BIGINT      NOT NULL,
+    id_cit_fk BIGINT      NOT NULL,
+    typ_cch   VARCHAR(20) NOT NULL,
+    CONSTRAINT uq_checklist_changes_id_cvr_fk_id_cit_fk UNIQUE (id_cvr_fk, id_cit_fk),
+    CONSTRAINT ck_checklist_changes_typ_cch CHECK (typ_cch IN ('ADDED', 'MODIFIED', 'REMOVED')),
+    CONSTRAINT fk_checklist_changes_id_cvr_fk
+        FOREIGN KEY (id_cvr_fk) REFERENCES checklist_versions (id_cvr),
+    CONSTRAINT fk_checklist_changes_id_cit_fk
+        FOREIGN KEY (id_cit_fk) REFERENCES checklist_items (id_cit)
 );
 
-CREATE INDEX idx_cambio_checklist_id_ver_per ON cambio_checklist (id_ver_per);
-CREATE INDEX idx_cambio_checklist_id_ite_rev_per ON cambio_checklist (id_ite_rev_per);
+CREATE INDEX idx_checklist_changes_id_cvr_fk ON checklist_changes (id_cvr_fk);
+CREATE INDEX idx_checklist_changes_id_cit_fk ON checklist_changes (id_cit_fk);
 
--- 9. REVISION
--- fec_ini_rev debe corresponder al lunes de la semana (ISODOW = 1 en PostgreSQL).
--- id_rev_per referencia al usuario revisor que abrio la hoja.
-CREATE TABLE revision (
-    cod_rev     BIGSERIAL PRIMARY KEY,
-    uuid_rev    UUID        NOT NULL,
-    fec_ini_rev DATE        NOT NULL,
-    est_rev     VARCHAR(20) NOT NULL,
-    id_dep_per  BIGINT      NOT NULL,
-    id_veh_per  BIGINT      NOT NULL,
-    id_con_per  BIGINT      NOT NULL,
-    id_rev_per  BIGINT      NOT NULL,
-    id_ver_per  BIGINT      NOT NULL,
-    CONSTRAINT uq_revision_uuid_rev UNIQUE (uuid_rev),
-    CONSTRAINT uq_revision_veh_fec_ini UNIQUE (id_veh_per, fec_ini_rev),
-    CONSTRAINT ck_revision_fec_ini_lunes CHECK (EXTRACT(ISODOW FROM fec_ini_rev) = 1),
-    CONSTRAINT ck_revision_est_rev CHECK (est_rev IN ('BORRADOR', 'FINALIZADA', 'NO_REALIZADA')),
-    CONSTRAINT fk_revision_departamento
-        FOREIGN KEY (id_dep_per) REFERENCES departamento (id_dep),
-    CONSTRAINT fk_revision_vehiculo
-        FOREIGN KEY (id_veh_per) REFERENCES vehiculos (id_veh),
-    CONSTRAINT fk_revision_conductor
-        FOREIGN KEY (id_con_per) REFERENCES conductor (id_con),
-    CONSTRAINT fk_revision_revisor
-        FOREIGN KEY (id_rev_per) REFERENCES usuario (id_usu),
-    CONSTRAINT fk_revision_version_checklist
-        FOREIGN KEY (id_ver_per) REFERENCES version_checklist (id_ver)
+-- 9. INSPECTIONS (ins)
+-- wsd_ins must be the Monday of the week (ISODOW = 1 in PostgreSQL).
+-- id_usr_ins_fk references the inspector who opened the weekly sheet.
+CREATE TABLE inspections (
+    id_ins        BIGSERIAL PRIMARY KEY,
+    uui_ins       UUID        NOT NULL,
+    wsd_ins       DATE        NOT NULL,
+    sta_ins       VARCHAR(20) NOT NULL,
+    id_dep_fk     BIGINT      NOT NULL,
+    id_veh_fk     BIGINT      NOT NULL,
+    id_drv_fk     BIGINT      NOT NULL,
+    id_usr_ins_fk BIGINT      NOT NULL,
+    id_cvr_fk     BIGINT      NOT NULL,
+    CONSTRAINT uq_inspections_uui_ins UNIQUE (uui_ins),
+    CONSTRAINT uq_inspections_id_veh_fk_wsd_ins UNIQUE (id_veh_fk, wsd_ins),
+    CONSTRAINT ck_inspections_wsd_ins_monday CHECK (EXTRACT(ISODOW FROM wsd_ins) = 1),
+    CONSTRAINT ck_inspections_sta_ins CHECK (sta_ins IN ('DRAFT', 'COMPLETED', 'NOT_PERFORMED')),
+    CONSTRAINT fk_inspections_id_dep_fk
+        FOREIGN KEY (id_dep_fk) REFERENCES departments (id_dep),
+    CONSTRAINT fk_inspections_id_veh_fk
+        FOREIGN KEY (id_veh_fk) REFERENCES vehicles (id_veh),
+    CONSTRAINT fk_inspections_id_drv_fk
+        FOREIGN KEY (id_drv_fk) REFERENCES drivers (id_drv),
+    CONSTRAINT fk_inspections_id_usr_ins_fk
+        FOREIGN KEY (id_usr_ins_fk) REFERENCES users (id_usr),
+    CONSTRAINT fk_inspections_id_cvr_fk
+        FOREIGN KEY (id_cvr_fk) REFERENCES checklist_versions (id_cvr)
 );
 
-CREATE INDEX idx_revision_id_dep_per ON revision (id_dep_per);
-CREATE INDEX idx_revision_id_veh_per ON revision (id_veh_per);
-CREATE INDEX idx_revision_id_con_per ON revision (id_con_per);
-CREATE INDEX idx_revision_id_rev_per ON revision (id_rev_per);
-CREATE INDEX idx_revision_id_ver_per ON revision (id_ver_per);
+CREATE INDEX idx_inspections_id_dep_fk ON inspections (id_dep_fk);
+CREATE INDEX idx_inspections_id_veh_fk ON inspections (id_veh_fk);
+CREATE INDEX idx_inspections_id_drv_fk ON inspections (id_drv_fk);
+CREATE INDEX idx_inspections_id_usr_ins_fk ON inspections (id_usr_ins_fk);
+CREATE INDEX idx_inspections_id_cvr_fk ON inspections (id_cvr_fk);
 
--- 10. DETALLE_REVISION
--- res_det_rev admite NULL cuando el item esta pendiente de revision.
-CREATE TABLE detalle_revision (
-    id_det_rev     BIGSERIAL PRIMARY KEY,
-    cod_rev_per    BIGINT      NOT NULL,
-    id_ite_rev_per BIGINT      NOT NULL,
-    fec_det_rev    DATE        NOT NULL,
-    res_det_rev    VARCHAR(10),
-    com_det        VARCHAR(500),
-    id_usu_per     BIGINT      NOT NULL,
-    CONSTRAINT uq_detalle_revision_rev_ite_fec UNIQUE (cod_rev_per, id_ite_rev_per, fec_det_rev),
-    CONSTRAINT ck_detalle_revision_res_det_rev CHECK (res_det_rev IS NULL OR res_det_rev IN ('BIEN', 'MAL')),
-    CONSTRAINT fk_detalle_revision_revision
-        FOREIGN KEY (cod_rev_per) REFERENCES revision (cod_rev),
-    CONSTRAINT fk_detalle_revision_item
-        FOREIGN KEY (id_ite_rev_per) REFERENCES item_revision (id_ite_rev),
-    CONSTRAINT fk_detalle_revision_usuario
-        FOREIGN KEY (id_usu_per) REFERENCES usuario (id_usu)
+-- 10. INSPECTION_DETAILS (idt)
+-- res_idt allows NULL when the item is still pending evaluation.
+CREATE TABLE inspection_details (
+    id_idt        BIGSERIAL PRIMARY KEY,
+    id_ins_fk     BIGINT      NOT NULL,
+    id_cit_fk     BIGINT      NOT NULL,
+    dat_idt       DATE        NOT NULL,
+    res_idt       VARCHAR(10),
+    com_idt       VARCHAR(500),
+    id_usr_rec_fk BIGINT      NOT NULL,
+    CONSTRAINT uq_inspection_details_id_ins_fk_id_cit_fk_dat_idt UNIQUE (id_ins_fk, id_cit_fk, dat_idt),
+    CONSTRAINT ck_inspection_details_res_idt CHECK (res_idt IS NULL OR res_idt IN ('GOOD', 'BAD')),
+    CONSTRAINT fk_inspection_details_id_ins_fk
+        FOREIGN KEY (id_ins_fk) REFERENCES inspections (id_ins),
+    CONSTRAINT fk_inspection_details_id_cit_fk
+        FOREIGN KEY (id_cit_fk) REFERENCES checklist_items (id_cit),
+    CONSTRAINT fk_inspection_details_id_usr_rec_fk
+        FOREIGN KEY (id_usr_rec_fk) REFERENCES users (id_usr)
 );
 
-CREATE INDEX idx_detalle_revision_cod_rev_per ON detalle_revision (cod_rev_per);
-CREATE INDEX idx_detalle_revision_id_ite_rev_per ON detalle_revision (id_ite_rev_per);
-CREATE INDEX idx_detalle_revision_id_usu_per ON detalle_revision (id_usu_per);
+CREATE INDEX idx_inspection_details_id_ins_fk ON inspection_details (id_ins_fk);
+CREATE INDEX idx_inspection_details_id_cit_fk ON inspection_details (id_cit_fk);
+CREATE INDEX idx_inspection_details_id_usr_rec_fk ON inspection_details (id_usr_rec_fk);
 
--- 11. NOVEDAD
-CREATE TABLE novedad (
-    id_nov      BIGSERIAL PRIMARY KEY,
-    uuid_nov    UUID          NOT NULL,
-    cod_rev_per BIGINT        NOT NULL,
-    fec_nov     TIMESTAMP     NOT NULL,
-    des_nov     VARCHAR(1000) NOT NULL,
-    CONSTRAINT uq_novedad_uuid_nov UNIQUE (uuid_nov),
-    CONSTRAINT fk_novedad_revision
-        FOREIGN KEY (cod_rev_per) REFERENCES revision (cod_rev)
+-- 11. INCIDENTS (inc)
+CREATE TABLE incidents (
+    id_inc    BIGSERIAL PRIMARY KEY,
+    uui_inc   UUID          NOT NULL,
+    id_ins_fk BIGINT        NOT NULL,
+    occ_inc   TIMESTAMP     NOT NULL,
+    des_inc   VARCHAR(1000) NOT NULL,
+    CONSTRAINT uq_incidents_uui_inc UNIQUE (uui_inc),
+    CONSTRAINT fk_incidents_id_ins_fk
+        FOREIGN KEY (id_ins_fk) REFERENCES inspections (id_ins)
 );
 
-CREATE INDEX idx_novedad_cod_rev_per ON novedad (cod_rev_per);
+CREATE INDEX idx_incidents_id_ins_fk ON incidents (id_ins_fk);
 
--- 12. VERSION_REVISION
-CREATE TABLE version_revision (
-    id_vrs      BIGSERIAL PRIMARY KEY,
-    cod_rev_per BIGINT       NOT NULL,
-    num_vrs     INTEGER      NOT NULL,
-    fec_vrs     TIMESTAMP    NOT NULL,
-    des_cam_vrs VARCHAR(500) NOT NULL,
-    id_usu_per  BIGINT       NOT NULL,
-    CONSTRAINT uq_version_revision_cod_num UNIQUE (cod_rev_per, num_vrs),
-    CONSTRAINT ck_version_revision_num_vrs CHECK (num_vrs > 0),
-    CONSTRAINT fk_version_revision_revision
-        FOREIGN KEY (cod_rev_per) REFERENCES revision (cod_rev),
-    CONSTRAINT fk_version_revision_usuario
-        FOREIGN KEY (id_usu_per) REFERENCES usuario (id_usu)
+-- 12. INSPECTION_VERSIONS (ivr)
+CREATE TABLE inspection_versions (
+    id_ivr        BIGSERIAL PRIMARY KEY,
+    id_ins_fk     BIGINT       NOT NULL,
+    num_ivr       INTEGER      NOT NULL,
+    cre_ivr       TIMESTAMP    NOT NULL,
+    des_ivr       VARCHAR(500) NOT NULL,
+    id_usr_chg_fk BIGINT       NOT NULL,
+    CONSTRAINT uq_inspection_versions_id_ins_fk_num_ivr UNIQUE (id_ins_fk, num_ivr),
+    CONSTRAINT ck_inspection_versions_num_ivr CHECK (num_ivr > 0),
+    CONSTRAINT fk_inspection_versions_id_ins_fk
+        FOREIGN KEY (id_ins_fk) REFERENCES inspections (id_ins),
+    CONSTRAINT fk_inspection_versions_id_usr_chg_fk
+        FOREIGN KEY (id_usr_chg_fk) REFERENCES users (id_usr)
 );
 
-CREATE INDEX idx_version_revision_cod_rev_per ON version_revision (cod_rev_per);
-CREATE INDEX idx_version_revision_id_usu_per ON version_revision (id_usu_per);
+CREATE INDEX idx_inspection_versions_id_ins_fk ON inspection_versions (id_ins_fk);
+CREATE INDEX idx_inspection_versions_id_usr_chg_fk ON inspection_versions (id_usr_chg_fk);

@@ -7,7 +7,7 @@ class SyncQueueItem {
     required this.entityUuid,
     required this.operation,
     required this.payload,
-    this.status = SyncStatus.pendiente,
+    this.status = SyncStatus.pending,
     this.retryCount = 0,
     this.lastError,
     required this.createdAt,
@@ -27,31 +27,31 @@ class SyncQueueItem {
 
   Map<String, Object?> toMap() {
     return {
-      'id': ?id,
-      'entity_type': entityType,
-      'entity_uuid': entityUuid,
-      'operation': operation,
-      'payload': payload,
-      'status': status.value,
-      'retry_count': retryCount,
-      'last_error': lastError,
-      'created_at': createdAt.toUtc().toIso8601String(),
-      'updated_at': updatedAt.toUtc().toIso8601String(),
+      'id_syq': ?id,
+      'ent_syq': entityType,
+      'uui_syq': entityUuid,
+      'opr_syq': operation,
+      'pay_syq': payload,
+      'sta_syq': status.value,
+      'ret_syq': retryCount,
+      'err_syq': lastError,
+      'cre_syq': createdAt.toUtc().toIso8601String(),
+      'upd_syq': updatedAt.toUtc().toIso8601String(),
     };
   }
 
   factory SyncQueueItem.fromMap(Map<String, Object?> map) {
     return SyncQueueItem(
-      id: map['id'] as int?,
-      entityType: map['entity_type']! as String,
-      entityUuid: map['entity_uuid']! as String,
-      operation: map['operation']! as String,
-      payload: map['payload']! as String,
-      status: SyncStatus.fromValue(map['status']! as String),
-      retryCount: map['retry_count']! as int,
-      lastError: map['last_error'] as String?,
-      createdAt: DateTime.parse(map['created_at']! as String),
-      updatedAt: DateTime.parse(map['updated_at']! as String),
+      id: map['id_syq'] as int?,
+      entityType: map['ent_syq']! as String,
+      entityUuid: map['uui_syq']! as String,
+      operation: map['opr_syq']! as String,
+      payload: map['pay_syq']! as String,
+      status: SyncStatus.fromValue(map['sta_syq']! as String),
+      retryCount: map['ret_syq']! as int,
+      lastError: map['err_syq'] as String?,
+      createdAt: DateTime.parse(map['cre_syq']! as String),
+      updatedAt: DateTime.parse(map['upd_syq']! as String),
     );
   }
 }

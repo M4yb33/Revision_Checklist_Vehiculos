@@ -15,21 +15,21 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
-@Table(name = "departamento")
-public class Departamento {
+@Table(name = "departments")
+public class Department {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id_dep")
-    private Long idDep;
+    private Long id;
 
-    @Column(name = "nom_dep", nullable = false, length = 100)
-    private String nomDep;
+    @Column(name = "nam_dep", nullable = false, length = 100)
+    private String name;
 
-    @Column(name = "jef_dep", length = 120)
-    private String jefDep;
+    @Column(name = "mgr_dep", length = 120)
+    private String managerName;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "id_suc_per", nullable = false)
-    private Sucursal sucursal;
+    @JoinColumn(name = "id_bra_fk", nullable = false)
+    private Branch branch;
 }

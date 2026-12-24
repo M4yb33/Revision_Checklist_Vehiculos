@@ -4,14 +4,14 @@ import 'package:vehicle_inspection_app/app/routes/app_routes.dart';
 import 'package:vehicle_inspection_app/main.dart';
 
 void main() {
-  testWidgets('navega correctamente por las rutas base de la aplicacion', (tester) async {
+  testWidgets('navigates across all base application routes', (tester) async {
     await tester.pumpWidget(const VehicleInspectionApp());
     expect(find.text('Inicio'), findsOneWidget);
 
     final expectedRoutes = <String, String>{
       AppRoutes.login: 'Iniciar sesión',
-      AppRoutes.myRevisions: 'Mis revisiones',
-      AppRoutes.createRevision: 'Crear revisión',
+      AppRoutes.myInspections: 'Mis revisiones',
+      AppRoutes.createInspection: 'Crear revisión',
       AppRoutes.checklist: 'Checklist',
       AppRoutes.incidents: 'Novedades',
       AppRoutes.history: 'Historial',

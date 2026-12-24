@@ -22,46 +22,46 @@ import java.util.UUID;
 @Setter
 @Entity
 @Table(
-        name = "revision",
+        name = "inspections",
         uniqueConstraints = @UniqueConstraint(
-                name = "uq_revision_veh_fec_ini",
-                columnNames = {"id_veh_per", "fec_ini_rev"}
+                name = "uq_inspections_id_veh_fk_wsd_ins",
+                columnNames = {"id_veh_fk", "wsd_ins"}
         )
 )
-public class Revision {
+public class Inspection {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "cod_rev")
-    private Long codRev;
+    @Column(name = "id_ins")
+    private Long id;
 
-    @Column(name = "uuid_rev", nullable = false, unique = true)
-    private UUID uuidRev;
+    @Column(name = "uui_ins", nullable = false, unique = true)
+    private UUID uuid;
 
-    @Column(name = "fec_ini_rev", nullable = false)
-    private LocalDate fecIniRev;
+    @Column(name = "wsd_ins", nullable = false)
+    private LocalDate weekStartDate;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "est_rev", nullable = false, length = 20)
-    private EstadoRevision estRev;
+    @Column(name = "sta_ins", nullable = false, length = 20)
+    private InspectionStatus status;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "id_dep_per", nullable = false)
-    private Departamento departamento;
+    @JoinColumn(name = "id_dep_fk", nullable = false)
+    private Department department;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "id_veh_per", nullable = false)
-    private Vehiculo vehiculo;
+    @JoinColumn(name = "id_veh_fk", nullable = false)
+    private Vehicle vehicle;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "id_con_per", nullable = false)
-    private Conductor conductor;
+    @JoinColumn(name = "id_drv_fk", nullable = false)
+    private Driver driver;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "id_rev_per", nullable = false)
-    private Usuario revisor;
+    @JoinColumn(name = "id_usr_ins_fk", nullable = false)
+    private User inspector;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "id_ver_per", nullable = false)
-    private VersionChecklist versionChecklist;
+    @JoinColumn(name = "id_cvr_fk", nullable = false)
+    private ChecklistVersion checklistVersion;
 }

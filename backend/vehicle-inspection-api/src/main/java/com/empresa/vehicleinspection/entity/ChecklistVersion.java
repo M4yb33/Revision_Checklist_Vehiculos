@@ -17,21 +17,21 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @Entity
-@Table(name = "version_checklist")
-public class VersionChecklist {
+@Table(name = "checklist_versions")
+public class ChecklistVersion {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "id_ver")
-    private Long idVer;
+    @Column(name = "id_cvr")
+    private Long id;
 
-    @Column(name = "num_ver", nullable = false, unique = true)
-    private Integer numVer;
+    @Column(name = "num_cvr", nullable = false, unique = true)
+    private Integer versionNumber;
 
-    @Column(name = "fec_ver", nullable = false)
-    private LocalDateTime fecVer;
+    @Column(name = "cre_cvr", nullable = false)
+    private LocalDateTime createdAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "id_usu_per")
-    private Usuario usuario;
+    @JoinColumn(name = "id_usr_cre_fk")
+    private User createdByUser;
 }

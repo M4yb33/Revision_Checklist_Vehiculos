@@ -18,24 +18,24 @@ import java.util.UUID;
 @Getter
 @Setter
 @Entity
-@Table(name = "novedad")
-public class Novedad {
+@Table(name = "incidents")
+public class Incident {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "id_nov")
-    private Long idNov;
+    @Column(name = "id_inc")
+    private Long id;
 
-    @Column(name = "uuid_nov", nullable = false, unique = true)
-    private UUID uuidNov;
+    @Column(name = "uui_inc", nullable = false, unique = true)
+    private UUID uuid;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "cod_rev_per", nullable = false)
-    private Revision revision;
+    @JoinColumn(name = "id_ins_fk", nullable = false)
+    private Inspection inspection;
 
-    @Column(name = "fec_nov", nullable = false)
-    private LocalDateTime fecNov;
+    @Column(name = "occ_inc", nullable = false)
+    private LocalDateTime occurredAt;
 
-    @Column(name = "des_nov", nullable = false, length = 1000)
-    private String desNov;
+    @Column(name = "des_inc", nullable = false, length = 1000)
+    private String description;
 }

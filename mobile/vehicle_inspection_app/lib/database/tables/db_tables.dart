@@ -1,139 +1,139 @@
 class DbTables {
   DbTables._();
 
-  // Catalogos
-  static const String sucursal = 'sucursal';
-  static const String departamento = 'departamento';
-  static const String vehiculos = 'vehiculos';
-  static const String conductor = 'conductor';
-  static const String itemRevision = 'item_revision';
+  // Catalogs
+  static const String branches = 'branches';
+  static const String departments = 'departments';
+  static const String vehicles = 'vehicles';
+  static const String drivers = 'drivers';
+  static const String checklistItems = 'checklist_items';
 
-  // Trabajo local
-  static const String revision = 'revision';
-  static const String detalleRevision = 'detalle_revision';
-  static const String novedad = 'novedad';
+  // Local work
+  static const String inspections = 'inspections';
+  static const String inspectionDetails = 'inspection_details';
+  static const String incidents = 'incidents';
 
-  // Cola de sincronizacion (exclusiva de SQLite)
+  // Sync queue (SQLite only)
   static const String syncQueue = 'sync_queue';
 
   static const List<String> createStatementsV1 = [
     '''
-    CREATE TABLE $sucursal (
-      id_suc INTEGER PRIMARY KEY,
-      nom_suc TEXT NOT NULL,
-      dir_suc TEXT NOT NULL
+    CREATE TABLE $branches (
+      id_bra INTEGER PRIMARY KEY,
+      nam_bra TEXT NOT NULL,
+      adr_bra TEXT NOT NULL
     )
     ''',
     '''
-    CREATE TABLE $departamento (
+    CREATE TABLE $departments (
       id_dep INTEGER PRIMARY KEY,
-      nom_dep TEXT NOT NULL,
-      jef_dep TEXT,
-      id_suc_per INTEGER NOT NULL,
-      FOREIGN KEY (id_suc_per) REFERENCES $sucursal (id_suc)
+      nam_dep TEXT NOT NULL,
+      mgr_dep TEXT,
+      id_bra_fk INTEGER NOT NULL,
+      FOREIGN KEY (id_bra_fk) REFERENCES $branches (id_bra)
     )
     ''',
-    'CREATE INDEX idx_departamento_id_suc_per ON $departamento (id_suc_per)',
+    'CREATE INDEX idx_departments_id_bra_fk ON $departments (id_bra_fk)',
     '''
-    CREATE TABLE $vehiculos (
+    CREATE TABLE $vehicles (
       id_veh INTEGER PRIMARY KEY,
       num_veh TEXT NOT NULL UNIQUE,
-      pla_veh TEXT NOT NULL UNIQUE,
+      plt_veh TEXT NOT NULL UNIQUE,
       mod_veh TEXT NOT NULL,
-      cha_veh TEXT NOT NULL,
+      chs_veh TEXT NOT NULL,
       col_veh TEXT NOT NULL,
-      anio_veh INTEGER NOT NULL,
-      est_veh TEXT NOT NULL CHECK (est_veh IN ('ACTIVO', 'INACTIVO')),
-      fec_reg_veh TEXT NOT NULL,
-      mot_veh TEXT NOT NULL,
-      cap_pas_veh INTEGER NOT NULL CHECK (cap_pas_veh > 0)
+      yea_veh INTEGER NOT NULL,
+      sta_veh TEXT NOT NULL CHECK (sta_veh IN ('ACTIVE', 'INACTIVE')),
+      reg_veh TEXT NOT NULL,
+      eng_veh TEXT NOT NULL,
+      cap_veh INTEGER NOT NULL CHECK (cap_veh > 0)
     )
     ''',
     '''
-    CREATE TABLE $conductor (
-      id_con INTEGER PRIMARY KEY,
-      ced_con TEXT NOT NULL UNIQUE,
-      nom1_con TEXT NOT NULL,
-      nom2_con TEXT,
-      ape1_con TEXT NOT NULL,
-      ape2_con TEXT,
-      lic_con TEXT NOT NULL
+    CREATE TABLE $drivers (
+      id_drv INTEGER PRIMARY KEY,
+      nid_drv TEXT NOT NULL UNIQUE,
+      fnm_drv TEXT NOT NULL,
+      mnm_drv TEXT,
+      lnm_drv TEXT NOT NULL,
+      slm_drv TEXT,
+      lic_drv TEXT NOT NULL
     )
     ''',
     '''
-    CREATE TABLE $itemRevision (
-      id_ite_rev INTEGER PRIMARY KEY,
-      num_ite_rev INTEGER NOT NULL CHECK (num_ite_rev > 0),
-      det_ite_rev TEXT NOT NULL,
-      est_ite_rev TEXT NOT NULL CHECK (est_ite_rev IN ('ACTIVO', 'INACTIVO'))
+    CREATE TABLE $checklistItems (
+      id_cit INTEGER PRIMARY KEY,
+      num_cit INTEGER NOT NULL CHECK (num_cit > 0),
+      des_cit TEXT NOT NULL,
+      sta_cit TEXT NOT NULL CHECK (sta_cit IN ('ACTIVE', 'INACTIVE'))
     )
     ''',
     '''
-    CREATE TABLE $revision (
-      uuid_rev TEXT PRIMARY KEY,
-      cod_rev INTEGER UNIQUE,
-      fec_ini_rev TEXT NOT NULL,
-      est_rev TEXT NOT NULL CHECK (est_rev IN ('BORRADOR', 'FINALIZADA', 'NO_REALIZADA')),
-      id_dep_per INTEGER NOT NULL,
-      id_veh_per INTEGER NOT NULL,
-      id_con_per INTEGER NOT NULL,
-      id_rev_per INTEGER NOT NULL,
-      id_ver_per INTEGER NOT NULL,
-      num_vrs INTEGER NOT NULL DEFAULT 0 CHECK (num_vrs >= 0),
-      UNIQUE (id_veh_per, fec_ini_rev),
-      FOREIGN KEY (id_dep_per) REFERENCES $departamento (id_dep),
-      FOREIGN KEY (id_veh_per) REFERENCES $vehiculos (id_veh),
-      FOREIGN KEY (id_con_per) REFERENCES $conductor (id_con)
+    CREATE TABLE $inspections (
+      uui_ins TEXT PRIMARY KEY,
+      id_ins INTEGER UNIQUE,
+      wsd_ins TEXT NOT NULL,
+      sta_ins TEXT NOT NULL CHECK (sta_ins IN ('DRAFT', 'COMPLETED', 'NOT_PERFORMED')),
+      id_dep_fk INTEGER NOT NULL,
+      id_veh_fk INTEGER NOT NULL,
+      id_drv_fk INTEGER NOT NULL,
+      id_usr_ins_fk INTEGER NOT NULL,
+      id_cvr_fk INTEGER NOT NULL,
+      ver_ins INTEGER NOT NULL DEFAULT 0 CHECK (ver_ins >= 0),
+      UNIQUE (id_veh_fk, wsd_ins),
+      FOREIGN KEY (id_dep_fk) REFERENCES $departments (id_dep),
+      FOREIGN KEY (id_veh_fk) REFERENCES $vehicles (id_veh),
+      FOREIGN KEY (id_drv_fk) REFERENCES $drivers (id_drv)
     )
     ''',
-    'CREATE INDEX idx_revision_id_veh_per ON $revision (id_veh_per)',
-    'CREATE INDEX idx_revision_id_dep_per ON $revision (id_dep_per)',
-    'CREATE INDEX idx_revision_id_con_per ON $revision (id_con_per)',
+    'CREATE INDEX idx_inspections_id_veh_fk ON $inspections (id_veh_fk)',
+    'CREATE INDEX idx_inspections_id_dep_fk ON $inspections (id_dep_fk)',
+    'CREATE INDEX idx_inspections_id_drv_fk ON $inspections (id_drv_fk)',
     '''
-    CREATE TABLE $detalleRevision (
-      id_det_rev INTEGER PRIMARY KEY AUTOINCREMENT,
-      uuid_rev_per TEXT NOT NULL,
-      cod_rev_per INTEGER,
-      id_ite_rev_per INTEGER NOT NULL,
-      fec_det_rev TEXT NOT NULL,
-      res_det_rev TEXT CHECK (res_det_rev IS NULL OR res_det_rev IN ('BIEN', 'MAL')),
-      com_det TEXT,
-      id_usu_per INTEGER NOT NULL,
-      UNIQUE (uuid_rev_per, id_ite_rev_per, fec_det_rev),
-      FOREIGN KEY (uuid_rev_per) REFERENCES $revision (uuid_rev),
-      FOREIGN KEY (id_ite_rev_per) REFERENCES $itemRevision (id_ite_rev)
+    CREATE TABLE $inspectionDetails (
+      id_idt INTEGER PRIMARY KEY AUTOINCREMENT,
+      uui_ins_fk TEXT NOT NULL,
+      id_ins_fk INTEGER,
+      id_cit_fk INTEGER NOT NULL,
+      dat_idt TEXT NOT NULL,
+      res_idt TEXT CHECK (res_idt IS NULL OR res_idt IN ('GOOD', 'BAD')),
+      com_idt TEXT,
+      id_usr_rec_fk INTEGER NOT NULL,
+      UNIQUE (uui_ins_fk, id_cit_fk, dat_idt),
+      FOREIGN KEY (uui_ins_fk) REFERENCES $inspections (uui_ins),
+      FOREIGN KEY (id_cit_fk) REFERENCES $checklistItems (id_cit)
     )
     ''',
-    'CREATE INDEX idx_detalle_revision_uuid_rev_per ON $detalleRevision (uuid_rev_per)',
-    'CREATE INDEX idx_detalle_revision_id_ite_rev_per ON $detalleRevision (id_ite_rev_per)',
+    'CREATE INDEX idx_inspection_details_uui_ins_fk ON $inspectionDetails (uui_ins_fk)',
+    'CREATE INDEX idx_inspection_details_id_cit_fk ON $inspectionDetails (id_cit_fk)',
     '''
-    CREATE TABLE $novedad (
-      uuid_nov TEXT PRIMARY KEY,
-      id_nov INTEGER UNIQUE,
-      uuid_rev_per TEXT NOT NULL,
-      cod_rev_per INTEGER,
-      fec_nov TEXT NOT NULL,
-      des_nov TEXT NOT NULL,
-      FOREIGN KEY (uuid_rev_per) REFERENCES $revision (uuid_rev)
+    CREATE TABLE $incidents (
+      uui_inc TEXT PRIMARY KEY,
+      id_inc INTEGER UNIQUE,
+      uui_ins_fk TEXT NOT NULL,
+      id_ins_fk INTEGER,
+      occ_inc TEXT NOT NULL,
+      des_inc TEXT NOT NULL,
+      FOREIGN KEY (uui_ins_fk) REFERENCES $inspections (uui_ins)
     )
     ''',
-    'CREATE INDEX idx_novedad_uuid_rev_per ON $novedad (uuid_rev_per)',
+    'CREATE INDEX idx_incidents_uui_ins_fk ON $incidents (uui_ins_fk)',
     '''
     CREATE TABLE $syncQueue (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      entity_type TEXT NOT NULL,
-      entity_uuid TEXT NOT NULL,
-      operation TEXT NOT NULL,
-      payload TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'PENDIENTE'
-        CHECK (status IN ('PENDIENTE', 'ENVIADO', 'CONFLICTO', 'ERROR')),
-      retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count >= 0),
-      last_error TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      id_syq INTEGER PRIMARY KEY AUTOINCREMENT,
+      ent_syq TEXT NOT NULL,
+      uui_syq TEXT NOT NULL,
+      opr_syq TEXT NOT NULL,
+      pay_syq TEXT NOT NULL,
+      sta_syq TEXT NOT NULL DEFAULT 'PENDING'
+        CHECK (sta_syq IN ('PENDING', 'SENT', 'CONFLICT', 'ERROR')),
+      ret_syq INTEGER NOT NULL DEFAULT 0 CHECK (ret_syq >= 0),
+      err_syq TEXT,
+      cre_syq TEXT NOT NULL,
+      upd_syq TEXT NOT NULL
     )
     ''',
-    'CREATE INDEX idx_sync_queue_status_created ON $syncQueue (status, created_at)',
-    'CREATE INDEX idx_sync_queue_entity ON $syncQueue (entity_type, entity_uuid)',
+    'CREATE INDEX idx_sync_queue_sta_syq_cre_syq ON $syncQueue (sta_syq, cre_syq)',
+    'CREATE INDEX idx_sync_queue_ent_syq_uui_syq ON $syncQueue (ent_syq, uui_syq)',
   ];
 }

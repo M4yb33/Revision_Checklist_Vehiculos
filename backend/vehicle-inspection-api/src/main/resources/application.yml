@@ -49,7 +49,7 @@ spring:
 
 app:
   dev-auth:
-    login: ${DEV_AUTH_LOGIN:revisor1}
+    login: ${DEV_AUTH_LOGIN:inspector1}
 
 logging:
   level:
