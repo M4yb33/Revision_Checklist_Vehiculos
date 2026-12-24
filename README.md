@@ -51,7 +51,7 @@ cd backend/vehicle-inspection-api
 Copy-Item .env.example .env
 ```
 
-Edita `backend/vehicle-inspection-api/.env` y asigna una clave local en `DB_PASSWORD` (el archivo `.env` está ignorado por Git y **nunca** debe subirse):
+Edita `backend/vehicle-inspection-api/.env` y asigna una clave local en `DB_PASSWORD` y un secreto de al menos 32 caracteres en `JWT_SECRET` (el archivo `.env` está ignorado por Git y **nunca** debe subirse):
 
 ```properties
 SPRING_PROFILES_ACTIVE=dev
@@ -62,6 +62,9 @@ DB_PORT=5432
 DB_NAME=vehicle_inspection
 DB_USERNAME=vehicle_user
 DB_PASSWORD=tu_clave_local
+
+JWT_SECRET=tu_secreto_jwt_local_de_al_menos_32_caracteres
+JWT_EXPIRATION_SECONDS=43200
 ```
 
 ### 3.3 Levantar PostgreSQL 17 con Docker
@@ -91,8 +94,8 @@ En macOS/Linux:
 
 Al iniciar con `SPRING_PROFILES_ACTIVE=dev`:
 - Flyway aplica `db/migration` (`V1` esquema + `V2` los 19 ítems y versión 1 del checklist) y `db/devdata` (`R__dev_seed_data.sql` con datos ficticios).
-- Se activa `DevCurrentUserProvider` (usuario de prueba `inspector1` mientras se implementa JWT).
-- **Sin perfil `dev`:** solo se ejecutan `V1` y `V2`, y la API responde `401` ante solicitudes que requieran usuario actual.
+- La autenticación siempre se realiza con JWT (`POST /api/v1/auth/login`); los usuarios de prueba en `dev` sirven para iniciar sesión, **no** reemplazan al login.
+- **Sin perfil `dev`:** solo se ejecutan `V1` y `V2` (sin usuarios ficticios).
 
 Credenciales ficticias **solo para entorno `dev`** (guardadas con hash BCrypt):
 - `inspector1` / `Revisor123*` (`INSPECTOR`)
@@ -101,7 +104,7 @@ Credenciales ficticias **solo para entorno `dev`** (guardadas con hash BCrypt):
 ### 3.5 Verificar Swagger / OpenAPI
 
 Con el backend encendido:
-- **Swagger UI:** `http://localhost:8080/swagger-ui.html`
+- **Swagger UI:** `http://localhost:8080/swagger-ui.html` (usa `POST /api/v1/auth/login` para obtener el `accessToken` y pégalo en el botón **Authorize** para probar `GET /api/v1/auth/me` y demás endpoints privados).
 - **OpenAPI JSON:** `http://localhost:8080/v3/api-docs`
 
 ### 3.6 Ejecutar Flutter en el emulador Android
@@ -146,7 +149,7 @@ En un teléfono físico `10.0.2.2` **no funciona**. Debes usar la IP local de tu
 .\mvnw.cmd test
 ```
 
-Ejecuta pruebas de arranque de contexto + OpenAPI, manejo global de errores (`400`, `401`, `403`, `404`, `409`, `500`) y comportamiento de usuario actual con perfil `dev` y sin perfil `dev`.
+Ejecuta pruebas de arranque de contexto + OpenAPI, manejo global de errores (`400`, `401`, `403`, `404`, `409`, `500`), generación/validación de JWT (`jjwt`) y flujo completo de `POST /api/v1/auth/login` y `GET /api/v1/auth/me`.
 
 ### Flutter (`mobile/vehicle_inspection_app/`)
 

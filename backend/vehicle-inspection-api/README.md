@@ -9,7 +9,7 @@ API REST por capas con Spring Boot 4.1.4, Java 17, PostgreSQL 17, Flyway y sprin
 
 ## Configuración local
 
-1. Copia `.env.example` a `.env` dentro de `backend/vehicle-inspection-api/` y define una clave local en `DB_PASSWORD` (el archivo `.env` está ignorado por Git):
+1. Copia `.env.example` a `.env` dentro de `backend/vehicle-inspection-api/` y define `DB_PASSWORD` y `JWT_SECRET` (mínimo 32 caracteres; el archivo `.env` está ignorado por Git):
 
    ```powershell
    Copy-Item .env.example .env

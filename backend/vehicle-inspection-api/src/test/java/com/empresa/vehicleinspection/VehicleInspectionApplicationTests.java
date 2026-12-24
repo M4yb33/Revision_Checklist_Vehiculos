@@ -1,11 +1,13 @@
 package com.empresa.vehicleinspection;
 
+import com.empresa.vehicleinspection.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,6 +18,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
+        "app.jwt.secret=test-only-jwt-secret-key-with-at-least-32-bytes-length",
+        "app.jwt.expiration-seconds=43200",
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
                 + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
@@ -26,10 +30,16 @@ class VehicleInspectionApplicationTests {
     @Autowired
     private MockMvc mockMvc;
 
+    @MockitoBean
+    private UserRepository userRepository;
+
     @Test
-    void contextLoadsAndOpenApiDocsAreAvailable() throws Exception {
+    void contextLoadsAndOpenApiDocsExposeAuthEndpointsAndBearerScheme() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.info.title").value("Vehicle Inspection API"));
+                .andExpect(jsonPath("$.info.title").value("Vehicle Inspection API"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/me'].get").exists());
     }
 }
