@@ -4,6 +4,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.nio.charset.StandardCharsets;
 
+/**
+ * JWT configuration properties bound from {@code app.jwt.*}.
+ */
 @ConfigurationProperties(prefix = "app.jwt")
 public class JwtProperties {
 
@@ -28,6 +31,12 @@ public class JwtProperties {
         this.expirationSeconds = expirationSeconds;
     }
 
+    /**
+     * Validates and returns the UTF-8 secret bytes, requiring at least 32 bytes (256 bits) for HS256.
+     *
+     * @return secret key bytes ready for HS256 signing
+     * @throws IllegalStateException if {@code JWT_SECRET} is missing or too short
+     */
     public byte[] getValidatedSecretBytes() {
         if (secret == null || secret.isBlank()) {
             throw new IllegalStateException("JWT_SECRET must be configured.");

@@ -38,11 +38,11 @@ API REST por capas con Spring Boot 4.1.4, Java 17, PostgreSQL 17, Flyway y sprin
 
 ## Credenciales de prueba (solo perfil `dev`)
 
-Estos usuarios ficticios se insertan exclusivamente con el perfil `dev` (claves almacenadas con hash BCrypt):
+Estos usuarios ficticios se insertan exclusivamente con el perfil `dev` (cédulas ecuatorianas ficticias válidas y claves almacenadas con hash BCrypt). Para aprovisionar nuevas cuentas directamente en PostgreSQL, consulta `docs/database/inspector-provisioning.md`.
 
-| Username | Clave (solo `dev`) | Role | Status |
+| Identification (`nid_usr`) | Clave (solo `dev`) | Role | Status |
 | --- | --- | --- | --- |
-| `inspector1` | `Revisor123*` | `INSPECTOR` | `ACTIVE` |
-| `inspector2` | `Revisor456*` | `INSPECTOR` | `ACTIVE` |
+| `0100000017` | `Revisor123*` | `INSPECTOR` | `ACTIVE` |
+| `0100000025` | `Revisor456*` | `INSPECTOR` | `ACTIVE` |
 
 > No utilizar estas credenciales fuera del entorno local de desarrollo.

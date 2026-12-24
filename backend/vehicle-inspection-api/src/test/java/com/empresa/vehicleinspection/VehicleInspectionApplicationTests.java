@@ -10,7 +10,10 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -40,6 +43,8 @@ class VehicleInspectionApplicationTests {
                 .andExpect(jsonPath("$.info.title").value("Vehicle Inspection API"))
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/auth/me'].get").exists());
+                .andExpect(jsonPath("$.paths['/api/v1/auth/me'].get").exists())
+                .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.password.writeOnly").value(true))
+                .andExpect(content().string(not(containsString("CONTRASENA_DE_PRUEBA"))));
     }
 }

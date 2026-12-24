@@ -93,13 +93,14 @@ En macOS/Linux:
 ```
 
 Al iniciar con `SPRING_PROFILES_ACTIVE=dev`:
-- Flyway aplica `db/migration` (`V1` esquema + `V2` los 19 ítems y versión 1 del checklist) y `db/devdata` (`R__dev_seed_data.sql` con datos ficticios).
-- La autenticación siempre se realiza con JWT (`POST /api/v1/auth/login`); los usuarios de prueba en `dev` sirven para iniciar sesión, **no** reemplazan al login.
-- **Sin perfil `dev`:** solo se ejecutan `V1` y `V2` (sin usuarios ficticios).
+- Flyway aplica `db/migration` (`V1` esquema, `V2` los 19 ítems + versión 1 del checklist, `V3` ajuste de `users.nid_usr` a `VARCHAR(10)`) y `db/devdata` (`R__dev_seed_data.sql` con datos ficticios).
+- La autenticación siempre se realiza con **cédula ecuatoriana** y JWT (`POST /api/v1/auth/login`); los usuarios ficticios de `dev` sirven para iniciar sesión, **no** reemplazan al login.
+- **Sin perfil `dev`:** solo se ejecutan las migraciones versionadas (`V1`, `V2`, `V3`).
+- Para crear nuevas cuentas de inspectores directamente en PostgreSQL (sin registro público), consulta [docs/database/inspector-provisioning.md](docs/database/inspector-provisioning.md).
 
-Credenciales ficticias **solo para entorno `dev`** (guardadas con hash BCrypt):
-- `inspector1` / `Revisor123*` (`INSPECTOR`)
-- `inspector2` / `Revisor456*` (`INSPECTOR`)
+Credenciales ficticias **solo para entorno `dev`** (cédulas ficticias válidas + claves con hash BCrypt):
+- Cédula `0100000017` / `Revisor123*` (`INSPECTOR`)
+- Cédula `0100000025` / `Revisor456*` (`INSPECTOR`)
 
 ### 3.5 Verificar Swagger / OpenAPI
 

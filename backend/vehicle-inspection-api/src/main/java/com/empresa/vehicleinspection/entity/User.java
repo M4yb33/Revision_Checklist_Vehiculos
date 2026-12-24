@@ -22,7 +22,7 @@ public class User {
     @Column(name = "id_usr")
     private Long id;
 
-    @Column(name = "nid_usr", nullable = false, unique = true, length = 20)
+    @Column(name = "nid_usr", nullable = false, unique = true, length = 10)
     private String nationalId;
 
     @Column(name = "fnm_usr", nullable = false, length = 50)
@@ -43,7 +43,7 @@ public class User {
     @Column(name = "eml_usr", nullable = false, length = 120)
     private String email;
 
-    @Column(name = "unm_usr", nullable = false, unique = true, length = 50)
+    @Column(name = "unm_usr", unique = true, length = 50)
     private String username;
 
     @Column(name = "pwd_usr", nullable = false, length = 100)

@@ -2,6 +2,7 @@ package com.empresa.vehicleinspection.security;
 
 import com.empresa.vehicleinspection.entity.RecordStatus;
 import com.empresa.vehicleinspection.entity.User;
+import com.empresa.vehicleinspection.entity.UserRole;
 import com.empresa.vehicleinspection.exception.UnauthorizedException;
 import com.empresa.vehicleinspection.repository.UserRepository;
 import jakarta.servlet.FilterChain;
@@ -23,10 +24,19 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+/**
+ * Bearer JWT authentication filter that runs once per HTTP request.
+ *
+ * <p>Validates the token signature and expiration, then checks PostgreSQL to confirm the account
+ * still exists, is active ({@code 401} if deactivated or deleted), and has the
+ * {@link UserRole#INSPECTOR} role ({@code 403}).
+ */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
+    private static final String INVALID_SESSION_MESSAGE = "Sesión no válida o expirada.";
+    private static final String ACCESS_DENIED_MESSAGE = "No se puede acceder con estas credenciales.";
 
     private final JwtTokenService jwtTokenService;
     private final UserRepository userRepository;
@@ -56,7 +66,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         String token = authHeader.substring(BEARER_PREFIX.length()).trim();
         if (token.isEmpty()) {
-            errorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Token invalido o expirado.");
+            errorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", INVALID_SESSION_MESSAGE);
             return;
         }
 
@@ -64,25 +74,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             claims = jwtTokenService.parseToken(token);
         } catch (UnauthorizedException ex) {
-            errorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", ex.getMessage());
+            errorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", INVALID_SESSION_MESSAGE);
             return;
         }
 
-        Optional<User> userOpt = userRepository.findByUsername(claims.username());
-        if (userOpt.isEmpty()) {
-            errorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Token invalido o expirado.");
+        Optional<User> userOpt = userRepository.findByNationalId(claims.identification());
+        if (userOpt.isEmpty() || userOpt.get().getStatus() != RecordStatus.ACTIVE) {
+            errorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", INVALID_SESSION_MESSAGE);
             return;
         }
 
         User user = userOpt.get();
-        if (user.getStatus() != RecordStatus.ACTIVE) {
-            errorResponseWriter.write(request, response, HttpStatus.FORBIDDEN, "FORBIDDEN", "El usuario se encuentra inactivo.");
+        if (user.getRole() != UserRole.INSPECTOR) {
+            errorResponseWriter.write(request, response, HttpStatus.FORBIDDEN, "FORBIDDEN", ACCESS_DENIED_MESSAGE);
             return;
         }
 
         CurrentUser currentUser = new CurrentUser(
                 user.getId(),
-                user.getUsername(),
+                user.getNationalId(),
                 buildFullName(user),
                 user.getRole()
         );
@@ -97,13 +107,23 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    /**
+     * Builds the user's full name while skipping optional null or blank parts.
+     */
     public static String buildFullName(User user) {
-        return Stream.of(
-                        user.getFirstName(),
-                        user.getMiddleName(),
-                        user.getLastName(),
-                        user.getSecondLastName()
-                )
+        return joinNonBlank(
+                user.getFirstName(),
+                user.getMiddleName(),
+                user.getLastName(),
+                user.getSecondLastName()
+        );
+    }
+
+    /**
+     * Joins non-null, non-blank strings with a single space.
+     */
+    public static String joinNonBlank(String... parts) {
+        return Stream.of(parts)
                 .filter(Objects::nonNull)
                 .map(String::trim)
                 .filter(part -> !part.isEmpty())

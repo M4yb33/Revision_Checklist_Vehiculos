@@ -13,6 +13,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 
+/**
+ * Writes authentication and authorization errors from security filters using the unified
+ * {@link ApiErrorResponse} format.
+ */
 @Component
 public class SecurityErrorResponseWriter {
 
@@ -22,6 +26,9 @@ public class SecurityErrorResponseWriter {
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * Writes the JSON error body directly to the {@link HttpServletResponse}.
+     */
     public void write(
             HttpServletRequest request,
             HttpServletResponse response,

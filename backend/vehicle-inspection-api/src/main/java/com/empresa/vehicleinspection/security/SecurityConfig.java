@@ -14,6 +14,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+/**
+ * Stateless Spring Security configuration using JWT tokens.
+ *
+ * <p>Only {@code POST /api/v1/auth/login} and OpenAPI/Swagger paths are public. All other
+ * {@code /api/v1/**} endpoints require the {@code INSPECTOR} role.
+ */
 @Configuration
 @EnableWebSecurity
 @EnableConfigurationProperties(JwtProperties.class)
@@ -41,14 +47,14 @@ public class SecurityConfig {
                                 response,
                                 HttpStatus.UNAUTHORIZED,
                                 "UNAUTHORIZED",
-                                "Autenticacion requerida."
+                                "Sesión no válida o expirada."
                         ))
                         .accessDeniedHandler((request, response, ex) -> errorResponseWriter.write(
                                 request,
                                 response,
                                 HttpStatus.FORBIDDEN,
                                 "FORBIDDEN",
-                                "No tiene permisos para acceder a este recurso."
+                                "No se puede acceder con estas credenciales."
                         ))
                 )
                 .authorizeHttpRequests(auth -> auth

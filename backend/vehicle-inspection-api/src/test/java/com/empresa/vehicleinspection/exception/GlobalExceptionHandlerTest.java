@@ -140,7 +140,7 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.timestamp", notNullValue()))
                 .andExpect(jsonPath("$.status").value(500))
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
-                .andExpect(jsonPath("$.message").value("Ha ocurrido un error interno inesperado."))
+                .andExpect(jsonPath("$.message").value("Ocurrió un error interno. Intenta nuevamente."))
                 .andExpect(jsonPath("$.path").value("/test-errors/500"))
                 .andExpect(jsonPath("$.fieldErrors", hasSize(0)))
                 .andExpect(content().string(not(containsString("SENSITIVE_DB_SECRET"))))

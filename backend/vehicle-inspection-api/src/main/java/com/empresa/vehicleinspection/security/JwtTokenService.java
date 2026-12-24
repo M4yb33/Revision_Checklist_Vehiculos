@@ -15,6 +15,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
 
+/**
+ * Signs and verifies HS256 JWT tokens for stateless sessions.
+ *
+ * <p>Stores only minimal identity and role claims ({@code sub}, {@code uid}, {@code role},
+ * {@code iat}, {@code exp}) so personal data is never placed inside the token.
+ */
 @Service
 public class JwtTokenService {
 
@@ -39,12 +45,18 @@ public class JwtTokenService {
         this.clock = clock;
     }
 
+    /**
+     * Creates a signed HS256 JWT token for the authenticated user.
+     *
+     * @param user authenticated user
+     * @return compact JWT string
+     */
     public String generateToken(User user) {
         Instant now = clock.instant();
         Instant expiresAt = now.plusSeconds(expirationSeconds);
 
         return Jwts.builder()
-                .subject(user.getUsername())
+                .subject(user.getNationalId())
                 .claim(CLAIM_USER_ID, user.getId())
                 .claim(CLAIM_ROLE, user.getRole().name())
                 .issuedAt(Date.from(now))
@@ -53,6 +65,13 @@ public class JwtTokenService {
                 .compact();
     }
 
+    /**
+     * Verifies the token signature, expiration, and required claims.
+     *
+     * @param token JWT string from the {@code Authorization} header
+     * @return verified identity and role claims
+     * @throws UnauthorizedException if the token is invalid, expired, or missing required claims
+     */
     public JwtClaims parseToken(String token) {
         try {
             Claims claims = Jwts.parser()
@@ -62,17 +81,17 @@ public class JwtTokenService {
                     .parseSignedClaims(token)
                     .getPayload();
 
-            String username = claims.getSubject();
+            String identification = claims.getSubject();
             Number uid = claims.get(CLAIM_USER_ID, Number.class);
             String roleName = claims.get(CLAIM_ROLE, String.class);
 
-            if (username == null || username.isBlank() || uid == null || roleName == null) {
-                throw new UnauthorizedException("Token invalido.");
+            if (identification == null || identification.isBlank() || uid == null || roleName == null) {
+                throw new UnauthorizedException("Sesión no válida o expirada.");
             }
 
-            return new JwtClaims(uid.longValue(), username, UserRole.valueOf(roleName));
+            return new JwtClaims(uid.longValue(), identification, UserRole.valueOf(roleName));
         } catch (JwtException | IllegalArgumentException ex) {
-            throw new UnauthorizedException("Token invalido o expirado.");
+            throw new UnauthorizedException("Sesión no válida o expirada.");
         }
     }
 
@@ -80,6 +99,6 @@ public class JwtTokenService {
         return expirationSeconds;
     }
 
-    public record JwtClaims(Long userId, String username, UserRole role) {
+    public record JwtClaims(Long userId, String identification, UserRole role) {
     }
 }

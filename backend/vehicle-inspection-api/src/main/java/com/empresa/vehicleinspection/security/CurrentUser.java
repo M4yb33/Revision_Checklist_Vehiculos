@@ -4,7 +4,7 @@ import com.empresa.vehicleinspection.entity.UserRole;
 
 public record CurrentUser(
         Long id,
-        String username,
+        String identification,
         String fullName,
         UserRole role
 ) {
