@@ -14,21 +14,21 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
-@Table(name = "item_revision")
-public class ItemRevision {
+@Table(name = "checklist_items")
+public class ChecklistItem {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "id_ite_rev")
-    private Long idIteRev;
+    @Column(name = "id_cit")
+    private Long id;
 
-    @Column(name = "num_ite_rev", nullable = false)
-    private Integer numIteRev;
+    @Column(name = "num_cit", nullable = false)
+    private Integer itemNumber;
 
-    @Column(name = "det_ite_rev", nullable = false, length = 200)
-    private String detIteRev;
+    @Column(name = "des_cit", nullable = false, length = 200)
+    private String description;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "est_ite_rev", nullable = false, length = 20)
-    private EstadoGeneral estIteRev;
+    @Column(name = "sta_cit", nullable = false, length = 20)
+    private RecordStatus status;
 }

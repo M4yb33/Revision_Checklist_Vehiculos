@@ -1,9 +1,9 @@
 package com.empresa.vehicleinspection.security;
 
-import com.empresa.vehicleinspection.entity.EstadoGeneral;
-import com.empresa.vehicleinspection.entity.RolUsuario;
-import com.empresa.vehicleinspection.entity.Usuario;
-import com.empresa.vehicleinspection.repository.UsuarioRepository;
+import com.empresa.vehicleinspection.entity.RecordStatus;
+import com.empresa.vehicleinspection.entity.User;
+import com.empresa.vehicleinspection.entity.UserRole;
+import com.empresa.vehicleinspection.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,35 +43,35 @@ class CurrentUserDevProfileTest {
     private MockMvc mockMvc;
 
     @MockitoBean
-    private UsuarioRepository usuarioRepository;
+    private UserRepository userRepository;
 
     @Test
-    void usesDevCurrentUserProviderLookingUpByLoginUsu() throws Exception {
+    void usesDevCurrentUserProviderLookingUpByUsername() throws Exception {
         assertThat(currentUserProvider).isInstanceOf(DevCurrentUserProvider.class);
 
-        Usuario revisor = new Usuario();
-        revisor.setIdUsu(1L);
-        revisor.setLoginUsu("revisor1");
-        revisor.setNom1Usu("Carlos");
-        revisor.setNom2Usu("Andres");
-        revisor.setApe1Usu("Mendoza");
-        revisor.setApe2Usu("Paredes");
-        revisor.setRolUsu(RolUsuario.REVISOR);
-        revisor.setEstUsu(EstadoGeneral.ACTIVO);
+        User inspector = new User();
+        inspector.setId(1L);
+        inspector.setUsername("inspector1");
+        inspector.setFirstName("Carlos");
+        inspector.setMiddleName("Andres");
+        inspector.setLastName("Mendoza");
+        inspector.setSecondLastName("Paredes");
+        inspector.setRole(UserRole.INSPECTOR);
+        inspector.setStatus(RecordStatus.ACTIVE);
 
-        when(usuarioRepository.findByLoginUsu("revisor1")).thenReturn(Optional.of(revisor));
+        when(userRepository.findByUsername("inspector1")).thenReturn(Optional.of(inspector));
 
         mockMvc.perform(get("/test-security/me"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.idUsu").value(1))
-                .andExpect(jsonPath("$.loginUsu").value("revisor1"))
-                .andExpect(jsonPath("$.nombreCompleto").value("Carlos Andres Mendoza Paredes"))
-                .andExpect(jsonPath("$.rolUsu").value("REVISOR"));
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.username").value("inspector1"))
+                .andExpect(jsonPath("$.fullName").value("Carlos Andres Mendoza Paredes"))
+                .andExpect(jsonPath("$.role").value("INSPECTOR"));
     }
 
     @Test
     void returns401WhenDevUserDoesNotExistOrIsInactive() throws Exception {
-        when(usuarioRepository.findByLoginUsu("revisor1")).thenReturn(Optional.empty());
+        when(userRepository.findByUsername("inspector1")).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/test-security/me"))
                 .andExpect(status().isUnauthorized())

@@ -7,6 +7,7 @@ Flutter (SQLite + sync_queue) ──▶ API REST Spring Boot (por capas) ──�
 ```
 
 > Flutter **nunca** accede directamente a PostgreSQL; toda comunicación central pasa por la API REST `/api/v1`.
+> Convención de idioma: tablas, columnas, entidades, enums, rutas y campos JSON en **inglés**; textos visibles de la app y los 19 ítems del checklist en **español**.
 
 ---
 
@@ -90,12 +91,12 @@ En macOS/Linux:
 
 Al iniciar con `SPRING_PROFILES_ACTIVE=dev`:
 - Flyway aplica `db/migration` (`V1` esquema + `V2` los 19 ítems y versión 1 del checklist) y `db/devdata` (`R__dev_seed_data.sql` con datos ficticios).
-- Se activa `DevCurrentUserProvider` (usuario de prueba `revisor1` mientras se implementa JWT).
+- Se activa `DevCurrentUserProvider` (usuario de prueba `inspector1` mientras se implementa JWT).
 - **Sin perfil `dev`:** solo se ejecutan `V1` y `V2`, y la API responde `401` ante solicitudes que requieran usuario actual.
 
 Credenciales ficticias **solo para entorno `dev`** (guardadas con hash BCrypt):
-- `revisor1` / `Revisor123*` (`REVISOR`)
-- `revisor2` / `Revisor456*` (`REVISOR`)
+- `inspector1` / `Revisor123*` (`INSPECTOR`)
+- `inspector2` / `Revisor456*` (`INSPECTOR`)
 
 ### 3.5 Verificar Swagger / OpenAPI
 
@@ -174,14 +175,29 @@ flutter build apk --debug
 ## 7. Flujo de trabajo en Git y base de datos
 
 1. **Ramas:** crear siempre ramas nuevas desde `develop` actualizada (`git pull origin develop`), usando nombres descriptivos:
-   - `feature/persona-a-auth-jwt`
-   - `feature/persona-b-revisiones`
+   - `feature/auth`
+   - `feature/inspections`
    - `fix/<descripcion-corta>`
 2. **Pull Requests:** toda integración a `develop` se hace mediante Pull Request con revisión de la otra persona y con `.\mvnw.cmd test`, `flutter analyze` y `flutter test` en verde. No hacer push directo a `main` ni a `develop`.
 3. **Cambios de base de datos:**
    - **Nunca editar** migraciones ya versionadas (`V1__create_schema.sql`, `V2__seed_checklist_v1.sql`).
-   - Cualquier cambio futuro de esquema debe agregarse en un archivo nuevo (`V3__descripcion.sql`, `V4__...`) y reflejarse en las entidades JPA (`ddl-auto: validate`) y en `AppDatabase` (`onUpgrade`) si aplica a SQLite.
-4. **Secretos:** nunca subir `.env`, contraseñas, llaves JWT ni archivos `.db`.
+   - Cualquier cambio futuro de esquema debe agregarse en un archivo nuevo (`V3__description.sql`, `V4__...`) y reflejarse en las entidades JPA (`ddl-auto: validate`) y en `AppDatabase` (`onUpgrade`) si aplica a SQLite.
+4. **Convención de columnas (PostgreSQL y SQLite):**
+   - **Columnas propias:** `<atributo en 3 letras>_<código de tabla en 3 letras>` (y clave primaria `id_<código>`), por ejemplo `id_bra`, `nam_bra`, `adr_bra`.
+   - **Llaves foráneas:** `<nombre de la llave referenciada>_fk` (ej. `id_bra_fk`). Si la FK representa un rol específico, se agrega el sufijo de rol en 3 letras antes de `_fk` (ej. `id_usr_ins_fk` inspector, `id_usr_cre_fk` creador, `id_usr_rec_fk` quien registra, `id_usr_chg_fk` quien modifica).
+   - **Códigos de tabla únicos (en inglés):**
+
+     | Tabla | Código | Tabla | Código |
+     | --- | --- | --- | --- |
+     | `branches` | `bra` | `checklist_changes` | `cch` |
+     | `departments` | `dep` | `inspections` | `ins` |
+     | `vehicles` | `veh` | `inspection_details` | `idt` |
+     | `drivers` | `drv` | `incidents` | `inc` |
+     | `users` | `usr` | `inspection_versions` | `ivr` |
+     | `checklist_items` | `cit` | `sync_queue` *(solo SQLite)* | `syq` |
+     | `checklist_versions` | `cvr` | | |
+
+5. **Secretos:** nunca subir `.env`, contraseñas, llaves JWT ni archivos `.db`.
 
 ---
 
@@ -189,31 +205,31 @@ flutter build apk --debug
 
 El detalle de entradas, salidas, validaciones y errores de los 18 endpoints está en [docs/api-contract.md](docs/api-contract.md).
 
-### Persona A — Autenticación, catálogos, checklist y sincronización
+### Persona A — Autenticación, catálogos, checklist, sincronización e historial (UI)
 
 - **Endpoints (10):**
   1. `POST /api/v1/auth/login`
   2. `GET /api/v1/auth/me`
-  3. `GET /api/v1/sucursales`
-  4. `GET /api/v1/departamentos` (`?sucursal=`)
-  5. `GET /api/v1/vehiculos`
-  6. `GET /api/v1/vehiculos/{id}`
-  7. `GET /api/v1/conductores`
+  3. `GET /api/v1/branches`
+  4. `GET /api/v1/departments` (`?branchId=`)
+  5. `GET /api/v1/vehicles`
+  6. `GET /api/v1/vehicles/{id}`
+  7. `GET /api/v1/drivers`
   8. `GET /api/v1/checklist/items`
-  17. `GET /api/v1/sync/catalogos`
-  18. `POST /api/v1/sync/revisiones`
-- **Responsabilidades transversales:** autenticación JWT (reemplazando el proveedor no-`dev`) y descarga de catálogos a SQLite.
-- **Pantallas Flutter:** Login, Inicio y Sincronización.
+  17. `GET /api/v1/sync/catalogs`
+  18. `POST /api/v1/sync/inspections`
+- **Servicios transversales:** autenticación JWT, descarga de catálogos a SQLite y servicio de sincronización.
+- **Pantallas Flutter:** Login, Inicio, Pendientes de envío (Sincronización) e Historial.
 
-### Persona B — Revisiones, detalles, novedades e historial
+### Persona B — Revisiones, detalles del día, novedades e historial (API)
 
 - **Endpoints (8):**
-  9. `POST /api/v1/revisiones`
-  10. `GET /api/v1/revisiones` (`?vehiculo=&revisor=&estado=&desde=&hasta=`)
-  11. `GET /api/v1/revisiones/{cod}`
-  12. `PUT /api/v1/revisiones/{cod}/detalles/{fecha}`
-  13. `POST /api/v1/revisiones/{cod}/finalizar`
-  14. `GET /api/v1/revisiones/{cod}/versiones`
-  15. `GET /api/v1/revisiones/{cod}/novedades`
-  16. `POST /api/v1/revisiones/{cod}/novedades`
-- **Pantallas Flutter:** Mis revisiones, Crear revisión, Checklist, Novedades e Historial.
+  9. `POST /api/v1/inspections`
+  10. `GET /api/v1/inspections` (`?vehicleId=&inspectorId=&status=&from=&to=`)
+  11. `GET /api/v1/inspections/{id}`
+  12. `PUT /api/v1/inspections/{id}/details/{date}`
+  13. `POST /api/v1/inspections/{id}/complete`
+  14. `GET /api/v1/inspections/{id}/versions`
+  15. `GET /api/v1/inspections/{id}/incidents`
+  16. `POST /api/v1/inspections/{id}/incidents`
+- **Pantallas Flutter:** Mis revisiones, Crear revisión, Checklist del día y Novedades.

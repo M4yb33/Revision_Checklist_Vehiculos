@@ -4,7 +4,7 @@ import 'package:vehicle_inspection_app/core/constants/api_constants.dart';
 import 'package:vehicle_inspection_app/core/network/api_client.dart';
 
 void main() {
-  test('usa URL por defecto y tiempos de espera configurados', () {
+  test('uses default baseUrl and configured timeouts', () {
     final client = ApiClient();
 
     expect(client.dio.options.baseUrl, 'http://10.0.2.2:8080/api/v1');
@@ -13,8 +13,8 @@ void main() {
     expect(client.dio.options.sendTimeout, ApiConstants.sendTimeout);
   });
 
-  test('interpreta el formato unico de error del backend', () {
-    final requestOptions = RequestOptions(path: '/revisiones');
+  test('parses backend unified error format', () {
+    final requestOptions = RequestOptions(path: '/inspections');
     final dioError = DioException(
       requestOptions: requestOptions,
       type: DioExceptionType.badResponse,
@@ -22,13 +22,13 @@ void main() {
         requestOptions: requestOptions,
         statusCode: 400,
         data: {
-          'timestamp': '2026-12-23T17:30:00Z',
+          'timestamp': '2026-12-24T14:30:00Z',
           'status': 400,
           'code': 'VALIDATION_ERROR',
           'message': 'Los datos enviados contienen errores de validacion.',
-          'path': '/api/v1/revisiones',
+          'path': '/api/v1/inspections',
           'fieldErrors': [
-            {'field': 'fecIniRev', 'message': 'Debe corresponder al lunes de la semana'},
+            {'field': 'weekStartDate', 'message': 'Debe corresponder al lunes de la semana'},
           ],
         },
       ),
@@ -38,14 +38,14 @@ void main() {
 
     expect(mapped.status, 400);
     expect(mapped.code, 'VALIDATION_ERROR');
-    expect(mapped.error.path, '/api/v1/revisiones');
+    expect(mapped.error.path, '/api/v1/inspections');
     expect(mapped.error.fieldErrors, hasLength(1));
-    expect(mapped.error.fieldErrors.first.field, 'fecIniRev');
+    expect(mapped.error.fieldErrors.first.field, 'weekStartDate');
   });
 
-  test('mapea errores de timeout como error de red', () {
+  test('maps timeout errors as network errors', () {
     final dioError = DioException(
-      requestOptions: RequestOptions(path: '/revisiones'),
+      requestOptions: RequestOptions(path: '/inspections'),
       type: DioExceptionType.connectionTimeout,
     );
 

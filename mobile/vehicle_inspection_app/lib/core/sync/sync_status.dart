@@ -1,7 +1,7 @@
 enum SyncStatus {
-  pendiente('PENDIENTE'),
-  enviado('ENVIADO'),
-  conflicto('CONFLICTO'),
+  pending('PENDING'),
+  sent('SENT'),
+  conflict('CONFLICT'),
   error('ERROR');
 
   const SyncStatus(this.value);
@@ -11,7 +11,7 @@ enum SyncStatus {
   static SyncStatus fromValue(String raw) {
     return SyncStatus.values.firstWhere(
       (status) => status.value == raw,
-      orElse: () => throw ArgumentError('Estado de sincronizacion invalido: $raw'),
+      orElse: () => throw ArgumentError('Invalid sync status: $raw'),
     );
   }
 }

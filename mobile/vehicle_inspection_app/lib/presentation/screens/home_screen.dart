@@ -7,8 +7,8 @@ class HomeScreen extends StatelessWidget {
 
   static const _routes = <(String, String)>[
     ('Iniciar sesión', AppRoutes.login),
-    ('Mis revisiones', AppRoutes.myRevisions),
-    ('Crear revisión', AppRoutes.createRevision),
+    ('Mis revisiones', AppRoutes.myInspections),
+    ('Crear revisión', AppRoutes.createInspection),
     ('Checklist', AppRoutes.checklist),
     ('Novedades', AppRoutes.incidents),
     ('Historial', AppRoutes.history),

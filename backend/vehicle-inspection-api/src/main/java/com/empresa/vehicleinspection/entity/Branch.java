@@ -12,17 +12,17 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
-@Table(name = "sucursal")
-public class Sucursal {
+@Table(name = "branches")
+public class Branch {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "id_suc")
-    private Long idSuc;
+    @Column(name = "id_bra")
+    private Long id;
 
-    @Column(name = "nom_suc", nullable = false, length = 100)
-    private String nomSuc;
+    @Column(name = "nam_bra", nullable = false, length = 100)
+    private String name;
 
-    @Column(name = "dir_suc", nullable = false, length = 200)
-    private String dirSuc;
+    @Column(name = "adr_bra", nullable = false, length = 200)
+    private String address;
 }

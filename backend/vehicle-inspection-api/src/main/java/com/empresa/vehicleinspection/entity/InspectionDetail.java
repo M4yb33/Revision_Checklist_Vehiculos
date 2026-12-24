@@ -21,38 +21,38 @@ import java.time.LocalDate;
 @Setter
 @Entity
 @Table(
-        name = "detalle_revision",
+        name = "inspection_details",
         uniqueConstraints = @UniqueConstraint(
-                name = "uq_detalle_revision_rev_ite_fec",
-                columnNames = {"cod_rev_per", "id_ite_rev_per", "fec_det_rev"}
+                name = "uq_inspection_details_id_ins_fk_id_cit_fk_dat_idt",
+                columnNames = {"id_ins_fk", "id_cit_fk", "dat_idt"}
         )
 )
-public class DetalleRevision {
+public class InspectionDetail {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "id_det_rev")
-    private Long idDetRev;
+    @Column(name = "id_idt")
+    private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "cod_rev_per", nullable = false)
-    private Revision revision;
+    @JoinColumn(name = "id_ins_fk", nullable = false)
+    private Inspection inspection;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "id_ite_rev_per", nullable = false)
-    private ItemRevision itemRevision;
+    @JoinColumn(name = "id_cit_fk", nullable = false)
+    private ChecklistItem checklistItem;
 
-    @Column(name = "fec_det_rev", nullable = false)
-    private LocalDate fecDetRev;
+    @Column(name = "dat_idt", nullable = false)
+    private LocalDate inspectionDate;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "res_det_rev", length = 10)
-    private ResultadoDetalle resDetRev;
+    @Column(name = "res_idt", length = 10)
+    private InspectionResult result;
 
-    @Column(name = "com_det", length = 500)
-    private String comDet;
+    @Column(name = "com_idt", length = 500)
+    private String comment;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "id_usu_per", nullable = false)
-    private Usuario usuario;
+    @JoinColumn(name = "id_usr_rec_fk", nullable = false)
+    private User recordedByUser;
 }

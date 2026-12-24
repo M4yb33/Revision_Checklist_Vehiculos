@@ -1,6 +1,5 @@
 package com.empresa.vehicleinspection.entity;
 
-public enum ResultadoDetalle {
-    BIEN,
-    MAL
+public enum UserRole {
+    INSPECTOR
 }

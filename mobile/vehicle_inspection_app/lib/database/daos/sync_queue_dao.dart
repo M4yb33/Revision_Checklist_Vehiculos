@@ -16,9 +16,9 @@ class SyncQueueDao {
   Future<List<SyncQueueItem>> findByStatus(SyncStatus status) async {
     final rows = await _db.query(
       DbTables.syncQueue,
-      where: 'status = ?',
+      where: 'sta_syq = ?',
       whereArgs: [status.value],
-      orderBy: 'created_at ASC, id ASC',
+      orderBy: 'cre_syq ASC, id_syq ASC',
     );
     return rows.map(SyncQueueItem.fromMap).toList(growable: false);
   }
@@ -31,15 +31,15 @@ class SyncQueueDao {
     DateTime? updatedAt,
   }) {
     final values = <String, Object?>{
-      'status': status.value,
-      'last_error': lastError,
-      'updated_at': (updatedAt ?? DateTime.now()).toUtc().toIso8601String(),
-      'retry_count': ?retryCount,
+      'sta_syq': status.value,
+      'err_syq': lastError,
+      'upd_syq': (updatedAt ?? DateTime.now()).toUtc().toIso8601String(),
+      'ret_syq': ?retryCount,
     };
     return _db.update(
       DbTables.syncQueue,
       values,
-      where: 'id = ?',
+      where: 'id_syq = ?',
       whereArgs: [id],
     );
   }
@@ -47,7 +47,7 @@ class SyncQueueDao {
   Future<int> deleteById(int id) {
     return _db.delete(
       DbTables.syncQueue,
-      where: 'id = ?',
+      where: 'id_syq = ?',
       whereArgs: [id],
     );
   }

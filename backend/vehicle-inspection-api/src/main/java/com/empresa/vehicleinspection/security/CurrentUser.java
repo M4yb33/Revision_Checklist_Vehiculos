@@ -1,11 +1,11 @@
 package com.empresa.vehicleinspection.security;
 
-import com.empresa.vehicleinspection.entity.RolUsuario;
+import com.empresa.vehicleinspection.entity.UserRole;
 
 public record CurrentUser(
-        Long idUsu,
-        String loginUsu,
-        String nombreCompleto,
-        RolUsuario rolUsu
+        Long id,
+        String username,
+        String fullName,
+        UserRole role
 ) {
 }

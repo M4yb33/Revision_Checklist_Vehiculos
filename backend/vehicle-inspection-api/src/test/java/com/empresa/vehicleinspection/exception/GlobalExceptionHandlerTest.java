@@ -40,7 +40,7 @@ class GlobalExceptionHandlerTest {
     void returns400WithFieldErrorsOnValidationFailure() throws Exception {
         mockMvc.perform(post("/test-errors/validate")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"nombre\":\"\",\"cantidad\":0}"))
+                        .content("{\"name\":\"\",\"quantity\":0}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.timestamp", notNullValue()))
                 .andExpect(jsonPath("$.status").value(400))
@@ -48,8 +48,8 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.message", notNullValue()))
                 .andExpect(jsonPath("$.path").value("/test-errors/validate"))
                 .andExpect(jsonPath("$.fieldErrors", hasSize(2)))
-                .andExpect(jsonPath("$.fieldErrors[*].field", hasItem("nombre")))
-                .andExpect(jsonPath("$.fieldErrors[*].field", hasItem("cantidad")));
+                .andExpect(jsonPath("$.fieldErrors[*].field", hasItem("name")))
+                .andExpect(jsonPath("$.fieldErrors[*].field", hasItem("quantity")));
     }
 
     @Test
@@ -115,7 +115,7 @@ class GlobalExceptionHandlerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.code").value("DATA_CONFLICT"))
-                .andExpect(content().string(not(containsString("uq_vehiculos_pla_veh"))));
+                .andExpect(content().string(not(containsString("uq_vehicles_plt_veh"))));
     }
 
     @Test
@@ -133,8 +133,8 @@ class GlobalExceptionHandlerTest {
     }
 
     record SamplePayload(
-            @NotBlank(message = "El nombre es obligatorio") String nombre,
-            @Positive(message = "La cantidad debe ser mayor a cero") int cantidad
+            @NotBlank(message = "El nombre es obligatorio") String name,
+            @Positive(message = "La cantidad debe ser mayor a cero") int quantity
     ) {
     }
 
@@ -168,7 +168,7 @@ class GlobalExceptionHandlerTest {
 
         @GetMapping("/409-db")
         void dataIntegrity() {
-            throw new DataIntegrityViolationException("duplicate key violates unique constraint uq_vehiculos_pla_veh");
+            throw new DataIntegrityViolationException("duplicate key violates unique constraint uq_vehicles_plt_veh");
         }
 
         @GetMapping("/500")
