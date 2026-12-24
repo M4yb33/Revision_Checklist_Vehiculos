@@ -4,6 +4,7 @@ import com.empresa.vehicleinspection.entity.RecordStatus;
 import com.empresa.vehicleinspection.entity.User;
 import com.empresa.vehicleinspection.entity.UserRole;
 import com.empresa.vehicleinspection.repository.UserRepository;
+import com.empresa.vehicleinspection.service.InspectionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -44,6 +45,9 @@ class CurrentUserDevProfileTest {
 
     @MockitoBean
     private UserRepository userRepository;
+
+    @MockitoBean
+    private InspectionService inspectionService;
 
     @Test
     void usesDevCurrentUserProviderLookingUpByUsername() throws Exception {

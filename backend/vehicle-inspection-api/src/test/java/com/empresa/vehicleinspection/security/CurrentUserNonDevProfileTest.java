@@ -1,5 +1,6 @@
 package com.empresa.vehicleinspection.security;
 
+import com.empresa.vehicleinspection.service.InspectionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -7,6 +8,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,6 +37,9 @@ class CurrentUserNonDevProfileTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private InspectionService inspectionService;
 
     @Test
     void bootsWithoutDevProfileAndResponds401NeverUsingTestUser() throws Exception {
