@@ -40,15 +40,15 @@ public class InspectionController {
     @PostMapping
     @Operation(
             summary = "Crear hoja de revision semanal",
-            description = "Crea una revision en estado DRAFT o NOT_PERFORMED. Si el uuid ya existe, devuelve la revision existente sin duplicarla."
+            description = "Crea una revision en estado DRAFT o NOT_PERFORMED. Si se reenvia el mismo uuid con el mismo payload, devuelve la revision existente sin duplicarla."
     )
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Revision creada"),
-            @ApiResponse(responseCode = "200", description = "Revision ya existente (idempotencia por uuid)"),
+            @ApiResponse(responseCode = "200", description = "Revision existente para el mismo uuid y payload"),
             @ApiResponse(responseCode = "400", description = "Datos invalidos o weekStartDate no es lunes"),
             @ApiResponse(responseCode = "401", description = "Autenticacion requerida"),
             @ApiResponse(responseCode = "404", description = "FK inexistente"),
-            @ApiResponse(responseCode = "409", description = "Ya existe hoja para vehiculo y semana")
+            @ApiResponse(responseCode = "409", description = "El uuid se reutilizo con otro payload o ya existe una hoja para vehiculo y semana")
     })
     public ResponseEntity<InspectionResponse> create(@Valid @RequestBody CreateInspectionRequest request) {
         InspectionService.CreateInspectionResult result = inspectionService.create(request);

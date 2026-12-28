@@ -29,23 +29,29 @@ import com.empresa.vehicleinspection.repository.IncidentRepository;
 import com.empresa.vehicleinspection.repository.InspectionDetailRepository;
 import com.empresa.vehicleinspection.repository.InspectionRepository;
 import com.empresa.vehicleinspection.repository.InspectionVersionRepository;
+import com.empresa.vehicleinspection.repository.InspectionVersionNumber;
 import com.empresa.vehicleinspection.repository.UserRepository;
 import com.empresa.vehicleinspection.repository.VehicleRepository;
 import com.empresa.vehicleinspection.security.CurrentUser;
 import com.empresa.vehicleinspection.security.CurrentUserProvider;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Service
 public class InspectionService {
@@ -63,6 +69,7 @@ public class InspectionService {
     private final ChecklistVersionRepository checklistVersionRepository;
     private final UserRepository userRepository;
     private final CurrentUserProvider currentUserProvider;
+    private final TransactionTemplate transactionTemplate;
 
     public InspectionService(
             InspectionRepository inspectionRepository,
@@ -74,7 +81,8 @@ public class InspectionService {
             DriverRepository driverRepository,
             ChecklistVersionRepository checklistVersionRepository,
             UserRepository userRepository,
-            CurrentUserProvider currentUserProvider
+            CurrentUserProvider currentUserProvider,
+            TransactionTemplate transactionTemplate
     ) {
         this.inspectionRepository = inspectionRepository;
         this.inspectionDetailRepository = inspectionDetailRepository;
@@ -86,15 +94,28 @@ public class InspectionService {
         this.checklistVersionRepository = checklistVersionRepository;
         this.userRepository = userRepository;
         this.currentUserProvider = currentUserProvider;
+        this.transactionTemplate = transactionTemplate;
     }
 
-    @Transactional
     public CreateInspectionResult create(CreateInspectionRequest request) {
+        try {
+            return transactionTemplate.execute(status -> createInTransaction(request));
+        } catch (DataIntegrityViolationException ex) {
+            return recoverConcurrentCreate(request);
+        }
+    }
+
+    private CreateInspectionResult createInTransaction(CreateInspectionRequest request) {
         CurrentUser currentUser = requireInspector();
 
         Optional<Inspection> existing = inspectionRepository.findByUuid(request.uuid());
         if (existing.isPresent()) {
             Inspection found = existing.get();
+            if (!matchesCreateRequest(found, request)) {
+                throw new ConflictException(
+                        "CONFLICT", "El uuid ya fue utilizado con datos diferentes"
+                );
+            }
             InspectionResponse response = InspectionMapper.toResponse(
                     found, currentVersionNumber(found.getId()), null, null, null
             );
@@ -155,7 +176,7 @@ public class InspectionService {
         inspection.setDriver(driver);
         inspection.setInspector(inspector);
         inspection.setChecklistVersion(checklistVersion);
-        Inspection saved = inspectionRepository.save(inspection);
+        Inspection saved = inspectionRepository.saveAndFlush(inspection);
 
         saveInitialVersion(saved, inspector);
 
@@ -165,6 +186,53 @@ public class InspectionService {
 
         InspectionResponse response = InspectionMapper.toResponse(saved, 1, null, null, null);
         return new CreateInspectionResult(response, true);
+    }
+
+    private CreateInspectionResult recoverConcurrentCreate(CreateInspectionRequest request) {
+        Optional<Inspection> existing = inspectionRepository.findByUuid(request.uuid());
+        if (existing.isPresent()) {
+            Inspection found = existing.get();
+            if (matchesCreateRequest(found, request)) {
+                InspectionResponse response = InspectionMapper.toResponse(
+                        found, currentVersionNumber(found.getId()), null, null, null
+                );
+                return new CreateInspectionResult(response, false);
+            }
+            throw new ConflictException("CONFLICT", "El uuid ya fue utilizado con datos diferentes");
+        }
+
+        throw new ConflictException(
+                "CONFLICT", "La revision entra en conflicto con otra solicitud concurrente"
+        );
+    }
+
+    private boolean matchesCreateRequest(Inspection inspection, CreateInspectionRequest request) {
+        InspectionStatus requestedStatus = request.status() == null
+                ? InspectionStatus.DRAFT
+                : request.status();
+        if (!inspection.getWeekStartDate().equals(request.weekStartDate())
+                || inspection.getStatus() != requestedStatus
+                || !inspection.getDepartment().getId().equals(request.departmentId())
+                || !inspection.getVehicle().getId().equals(request.vehicleId())
+                || !inspection.getDriver().getId().equals(request.driverId())) {
+            return false;
+        }
+
+        List<Incident> incidents = incidentRepository
+                .findByInspectionIdOrderByOccurredAtAsc(inspection.getId());
+        if (request.incident() == null) {
+            return incidents.isEmpty();
+        }
+        if (incidents.size() != 1) {
+            return false;
+        }
+
+        Incident incident = incidents.get(0);
+        return incident.getUuid().equals(request.incident().uuid())
+                && incident.getOccurredAt().equals(
+                        LocalDateTime.ofInstant(request.incident().occurredAt(), ZoneOffset.UTC)
+                )
+                && incident.getDescription().equals(request.incident().description());
     }
 
     @Transactional(readOnly = true)
@@ -200,11 +268,26 @@ public class InspectionService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        return inspectionRepository.findAll(specification, Sort.by("weekStartDate").descending())
+        List<Inspection> inspections = inspectionRepository.findAll(
+                specification, Sort.by("weekStartDate").descending()
+        );
+        if (inspections.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> inspectionIds = inspections.stream().map(Inspection::getId).toList();
+        Map<Long, Integer> versionNumbers = inspectionVersionRepository
+                .findLatestVersionNumbers(inspectionIds)
                 .stream()
+                .collect(Collectors.toMap(
+                        InspectionVersionNumber::inspectionId,
+                        InspectionVersionNumber::versionNumber
+                ));
+
+        return inspections.stream()
                 .map(inspection -> InspectionMapper.toResponse(
                         inspection,
-                        currentVersionNumber(inspection.getId()),
+                        versionNumbers.getOrDefault(inspection.getId(), 1),
                         inspection.getVehicle().getLicensePlate(),
                         null,
                         null
@@ -261,7 +344,7 @@ public class InspectionService {
         incident.setInspection(inspection);
         incident.setOccurredAt(LocalDateTime.ofInstant(request.occurredAt(), ZoneOffset.UTC));
         incident.setDescription(request.description());
-        incidentRepository.save(incident);
+        incidentRepository.saveAndFlush(incident);
     }
 
     private Integer currentVersionNumber(Long inspectionId) {

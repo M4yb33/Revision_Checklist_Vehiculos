@@ -101,6 +101,30 @@ class InspectionControllerTest {
     }
 
     @Test
+    void createRejectsBlankIncidentDescription() throws Exception {
+        String body = """
+                {
+                  "uuid": "11111111-1111-1111-1111-111111111111",
+                  "weekStartDate": "2026-12-21",
+                  "departmentId": 1,
+                  "vehicleId": 1,
+                  "driverId": 1,
+                  "incident": {
+                    "uuid": "55555555-5555-5555-5555-555555555555",
+                    "occurredAt": "2026-12-21T09:00:00Z",
+                    "description": "   "
+                  }
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/inspections")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("incident.description"));
+    }
+
+    @Test
     void createReturns409OnConflict() throws Exception {
         when(inspectionService.create(any()))
                 .thenThrow(new ConflictException("CONFLICT", "Ya existe una hoja para este vehiculo y semana"));

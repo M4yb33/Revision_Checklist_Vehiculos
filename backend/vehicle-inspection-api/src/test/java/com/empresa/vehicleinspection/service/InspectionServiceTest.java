@@ -24,6 +24,7 @@ import com.empresa.vehicleinspection.repository.DriverRepository;
 import com.empresa.vehicleinspection.repository.IncidentRepository;
 import com.empresa.vehicleinspection.repository.InspectionDetailRepository;
 import com.empresa.vehicleinspection.repository.InspectionRepository;
+import com.empresa.vehicleinspection.repository.InspectionVersionNumber;
 import com.empresa.vehicleinspection.repository.InspectionVersionRepository;
 import com.empresa.vehicleinspection.repository.UserRepository;
 import com.empresa.vehicleinspection.repository.VehicleRepository;
@@ -36,6 +37,12 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -48,7 +55,11 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -79,6 +90,8 @@ class InspectionServiceTest {
     private UserRepository userRepository;
     @Mock
     private CurrentUserProvider currentUserProvider;
+    @Mock
+    private TransactionTemplate transactionTemplate;
 
     @InjectMocks
     private InspectionService service;
@@ -93,6 +106,11 @@ class InspectionServiceTest {
         inspector.setRole(UserRole.INSPECTOR);
         when(currentUserProvider.getCurrentUser())
                 .thenReturn(new CurrentUser(1L, "inspector1", "Carlos Mendoza", UserRole.INSPECTOR));
+        lenient().when(transactionTemplate.<InspectionService.CreateInspectionResult>execute(any()))
+                .thenAnswer(invocation -> {
+            TransactionCallback<InspectionService.CreateInspectionResult> callback = invocation.getArgument(0);
+            return callback.doInTransaction(mock(TransactionStatus.class));
+        });
     }
 
     @Test
@@ -102,7 +120,7 @@ class InspectionServiceTest {
         assertThatThrownBy(() -> service.create(request))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("lunes");
-        verify(inspectionRepository, never()).save(any());
+        verify(inspectionRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -127,7 +145,58 @@ class InspectionServiceTest {
         assertThat(result.created()).isFalse();
         assertThat(result.response().id()).isEqualTo(10L);
         assertThat(result.response().versionNumber()).isEqualTo(3);
-        verify(inspectionRepository, never()).save(any());
+        verify(inspectionRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createConflictsWhenUuidIsReusedWithDifferentPayload() {
+        CreateInspectionRequest original = request(MONDAY, InspectionStatus.DRAFT, null);
+        stubCatalogLookups();
+        when(inspectionRepository.saveAndFlush(any(Inspection.class))).thenAnswer(invocation -> {
+            Inspection saved = invocation.getArgument(0);
+            saved.setId(10L);
+            return saved;
+        });
+
+        service.create(original);
+        ArgumentCaptor<Inspection> inspectionCaptor = ArgumentCaptor.forClass(Inspection.class);
+        verify(inspectionRepository).saveAndFlush(inspectionCaptor.capture());
+        Inspection created = inspectionCaptor.getValue();
+        when(inspectionRepository.findByUuid(INSPECTION_UUID)).thenReturn(Optional.of(created));
+
+        InspectionService.CreateInspectionResult replay = service.create(original);
+        assertThat(replay.created()).isFalse();
+
+        assertThatThrownBy(() -> service.create(
+                new CreateInspectionRequest(INSPECTION_UUID, MONDAY, InspectionStatus.DRAFT,
+                        1L, 2L, 1L, null)
+        ))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("uuid");
+    }
+
+    @Test
+    void createRecoversSameUuidAfterConcurrentUniqueConstraintConflict() {
+        CreateInspectionRequest request = request(MONDAY, InspectionStatus.DRAFT, null);
+        stubCatalogLookups();
+        when(inspectionRepository.saveAndFlush(any(Inspection.class))).thenAnswer(invocation -> {
+            Inspection saved = invocation.getArgument(0);
+            saved.setId(10L);
+            return saved;
+        });
+        service.create(request);
+        ArgumentCaptor<Inspection> inspectionCaptor = ArgumentCaptor.forClass(Inspection.class);
+        verify(inspectionRepository).saveAndFlush(inspectionCaptor.capture());
+        Inspection created = inspectionCaptor.getValue();
+        doThrow(new DataIntegrityViolationException("duplicate UUID"))
+                .when(transactionTemplate)
+                .<InspectionService.CreateInspectionResult>execute(any());
+        when(inspectionRepository.findByUuid(INSPECTION_UUID)).thenReturn(Optional.of(created));
+
+        InspectionService.CreateInspectionResult replay = service.create(request);
+
+        assertThat(replay.created()).isFalse();
+        assertThat(replay.response().id()).isEqualTo(10L);
     }
 
     @Test
@@ -154,7 +223,7 @@ class InspectionServiceTest {
         assertThatThrownBy(() -> service.create(request))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("Ya existe una hoja");
-        verify(inspectionRepository, never()).save(any());
+        verify(inspectionRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -165,7 +234,7 @@ class InspectionServiceTest {
         );
         CreateInspectionRequest request = request(MONDAY, InspectionStatus.NOT_PERFORMED, incidentRequest);
         stubCatalogLookups();
-        when(inspectionRepository.save(any(Inspection.class))).thenAnswer(invocation -> {
+        when(inspectionRepository.saveAndFlush(any(Inspection.class))).thenAnswer(invocation -> {
             Inspection saved = invocation.getArgument(0);
             saved.setId(10L);
             return saved;
@@ -186,12 +255,33 @@ class InspectionServiceTest {
         assertThat(versionCaptor.getValue().getChangedByUser()).isSameAs(inspector);
 
         ArgumentCaptor<Incident> incidentCaptor = ArgumentCaptor.forClass(Incident.class);
-        verify(incidentRepository).save(incidentCaptor.capture());
+        verify(incidentRepository).saveAndFlush(incidentCaptor.capture());
         assertThat(incidentCaptor.getValue().getUuid()).isEqualTo(INCIDENT_UUID);
         assertThat(incidentCaptor.getValue().getOccurredAt())
                 .isEqualTo(LocalDateTime.ofInstant(occurredAt, ZoneOffset.UTC));
         assertThat(incidentCaptor.getValue().getDescription())
                 .isEqualTo("Vehiculo en reparacion toda la semana");
+    }
+
+    @Test
+    void createAllowsTrimmedIncidentOnDraftInspection() {
+        CreateIncidentRequest incidentRequest = new CreateIncidentRequest(
+                INCIDENT_UUID, Instant.parse("2026-12-21T09:00:00Z"), "  Falla detectada  "
+        );
+        CreateInspectionRequest request = request(MONDAY, InspectionStatus.DRAFT, incidentRequest);
+        stubCatalogLookups();
+        when(inspectionRepository.saveAndFlush(any(Inspection.class))).thenAnswer(invocation -> {
+            Inspection saved = invocation.getArgument(0);
+            saved.setId(10L);
+            return saved;
+        });
+
+        InspectionService.CreateInspectionResult result = service.create(request);
+
+        assertThat(result.response().status()).isEqualTo(InspectionStatus.DRAFT);
+        ArgumentCaptor<Incident> incidentCaptor = ArgumentCaptor.forClass(Incident.class);
+        verify(incidentRepository).saveAndFlush(incidentCaptor.capture());
+        assertThat(incidentCaptor.getValue().getDescription()).isEqualTo("Falla detectada");
     }
 
     @Test
@@ -207,6 +297,23 @@ class InspectionServiceTest {
                 any(org.springframework.data.domain.Sort.class))).thenReturn(List.of());
 
         assertThat(service.list(null, null, null, null, null)).isEmpty();
+    }
+
+    @Test
+    void listLoadsVersionsInOneBatchForAllInspections() {
+        Inspection first = inspectionEntity(10L);
+        Inspection second = inspectionEntity(11L);
+        when(inspectionRepository.findAll(any(Specification.class), any(Sort.class)))
+                .thenReturn(List.of(first, second));
+        when(inspectionVersionRepository.findLatestVersionNumbers(List.of(10L, 11L)))
+                .thenReturn(List.of(new InspectionVersionNumber(10L, 2), new InspectionVersionNumber(11L, 4)));
+
+        List<InspectionResponse> results = service.list(null, null, null, null, null);
+
+        assertThat(results).extracting(InspectionResponse::versionNumber).containsExactly(2, 4);
+        assertThat(results).extracting(InspectionResponse::licensePlate).containsExactly("PBA-1234", "PBA-1234");
+        verify(inspectionVersionRepository, times(1)).findLatestVersionNumbers(List.of(10L, 11L));
+        verify(inspectionVersionRepository, never()).findFirstByInspectionIdOrderByVersionNumberDesc(any());
     }
 
     @Test
