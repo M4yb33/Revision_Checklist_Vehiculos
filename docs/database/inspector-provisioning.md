@@ -49,6 +49,7 @@ Todos los datos personales y de cuenta del inspector residen en la tabla `users`
 | `pwd_usr` | `VARCHAR(100)` | Sí | Hash BCrypt generado en el paso 1 |
 | `rol_usr` | `VARCHAR(20)` | Sí | Rol asignado (`INSPECTOR`) |
 | `sta_usr` | `VARCHAR(20)` | Sí | Estado de cuenta (`ACTIVE` o `INACTIVE`) |
+| `mcp_usr` | `BOOLEAN` | Sí (`DEFAULT FALSE`) | Indica si el inspector debe cambiar su contraseña temporal en el primer ingreso (`TRUE` para cuentas nuevas con clave temporal) |
 
 ### Ejemplo ficticio para desarrollo local
 
@@ -64,7 +65,8 @@ INSERT INTO users (
     unm_usr,
     pwd_usr,
     rol_usr,
-    sta_usr
+    sta_usr,
+    mcp_usr
 ) VALUES (
     '1700000019',
     'Juan',
@@ -76,9 +78,12 @@ INSERT INTO users (
     NULL,
     '$2a$10$<REEMPLAZAR_CON_HASH_BCRYPT_GENERADO>',
     'INSPECTOR',
-    'ACTIVE'
+    'ACTIVE',
+    TRUE
 );
 ```
+
+> Cuando `mcp_usr = TRUE`, el backend permite al inspector consultar `GET /api/v1/auth/me` y ejecutar `POST /api/v1/auth/change-password`, y bloquea el resto de rutas protegidas con `HTTP 403` (`PASSWORD_CHANGE_REQUIRED`) hasta completar el cambio. Al cambiar la contraseña correctamente, `mcp_usr` pasa automáticamente a `FALSE`.
 
 ### Desactivar una cuenta existente
 

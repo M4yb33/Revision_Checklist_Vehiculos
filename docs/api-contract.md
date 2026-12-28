@@ -42,7 +42,7 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 | --- | --- | --- |
 | `400` | `VALIDATION_ERROR`, `BAD_REQUEST`, `MALFORMED_REQUEST`, `INVALID_PARAMETER`, `MISSING_PARAMETER` | Datos faltantes, formato inválido o incumplimiento de reglas de entrada |
 | `401` | `UNAUTHORIZED` | Sin token, token inválido/expirado o credenciales incorrectas |
-| `403` | `FORBIDDEN` | Usuario autenticado sin permisos o cuenta inactiva |
+| `403` | `FORBIDDEN`, `PASSWORD_CHANGE_REQUIRED` | Usuario autenticado sin permisos o con cambio obligatorio de contraseña temporal pendiente |
 | `404` | `NOT_FOUND` | Recurso no encontrado |
 | `409` | `CONFLICT`, `DATA_CONFLICT` | Duplicidad de vehículo+semana, `baseVersion` desactualizada o intento de modificar una revisión cerrada (`COMPLETED` o `NOT_PERFORMED`) |
 | `500` | `INTERNAL_ERROR` | Error interno inesperado (mensaje genérico seguro) |
@@ -119,12 +119,13 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
     "email": "inspector1@empresa.local",
     "phone": "0991112233",
     "role": "INSPECTOR",
-    "active": true
+    "active": true,
+    "mustChangePassword": false
   }
 }
 ```
 
-- **Validaciones:** `identification` (cédula ecuatoriana matemáticamente válida de 10 dígitos con verificación oficial de provincia `01..24`/`30`, tercer dígito `0..5` y dígito verificador Módulo 10) y `password` obligatorios. El usuario debe existir en `users` (`nid_usr`), tener rol **`INSPECTOR`** (acceso exclusivo para inspectores), estar `ACTIVE` y coincidir con `pwd_usr` (BCrypt). Emite JWT HS256 con vigencia de **12 horas** (`43200` segundos) sin refresh token y sin datos personales innecesarios en el payload. Nunca devolver `passwordHash`.
+- **Validaciones:** `identification` (cédula ecuatoriana matemáticamente válida de 10 dígitos con verificación oficial de provincia `01..24`/`30`, tercer dígito `0..5` y dígito verificador Módulo 10) y `password` obligatorios. El usuario debe existir en `users` (`nid_usr`), tener rol **`INSPECTOR`** (acceso exclusivo para inspectores), estar `ACTIVE` y coincidir con `pwd_usr` (BCrypt). Emite JWT HS256 con vigencia de **12 horas** (`43200` segundos) sin refresh token y sin datos personales innecesarios en el payload. Si `mustChangePassword` es `true`, el backend restringe el acceso a `/auth/me` y `/auth/change-password` hasta completar el cambio de contraseña temporal (`403 PASSWORD_CHANGE_REQUIRED` en el resto de rutas protegidas). Nunca devolver `passwordHash`.
 - **Errores:** `400` (`La cédula ingresada no es válida.` / `Completa los campos obligatorios.`), `401` (`Credenciales inválidas.` para cédula no registrada, contraseña incorrecta o cuenta inactiva, evitando enumeración de cuentas), `403` (`No se puede acceder con estas credenciales.` para rol diferente de `INSPECTOR`), `500` (`Ocurrió un error interno. Intenta nuevamente.`).
 
 ---
@@ -142,12 +143,35 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
   "email": "inspector1@empresa.local",
   "phone": "0991112233",
   "role": "INSPECTOR",
-  "active": true
+  "active": true,
+  "mustChangePassword": false
 }
 ```
 
 - **Validaciones:** consulta los datos vigentes del inspector directamente en PostgreSQL usando el usuario autenticado del contexto de seguridad (nunca se limita a claims del JWT). Si la cuenta fue eliminada o desactivada (`401`) o dejó de tener rol `INSPECTOR` (`403`) después de emitir el token, bloquea el acceso. Si el token expiró sin conexión, el cliente móvil conserva sus datos locales y solicita nuevo login antes de sincronizar.
 - **Errores:** `401`, `403`, `500`.
+
+---
+
+### 2b. `POST /api/v1/auth/change-password` — Cambiar contraseña del inspector autenticado
+- **Responsable:** Persona A | **Auth:** `INSPECTOR`
+
+**Entrada:**
+```json
+{
+  "currentPassword": "CONTRASENA_ACTUAL_O_TEMPORAL",
+  "newPassword": "NUEVA_CONTRASENA_SEGURA"
+}
+```
+
+**Salida (`200 OK`):** devuelve un `LoginResponse` con un nuevo JWT de 12 horas y el perfil actualizado (`"mustChangePassword": false`).
+
+- **Validaciones:**
+  - `currentPassword` debe coincidir con el hash BCrypt almacenado (`400 INVALID_CURRENT_PASSWORD` si no coincide).
+  - `newPassword` debe tener entre 8 y 72 caracteres, sin espacios, e incluir al menos una mayúscula, una minúscula y un dígito (`400 VALIDATION_ERROR`).
+  - `newPassword` debe ser distinta a `currentPassword` (`400 VALIDATION_ERROR`).
+  - Guarda únicamente el hash BCrypt, marca `mcp_usr = FALSE` y desbloquea inmediatamente las demás rutas protegidas.
+- **Errores:** `400`, `401`, `403`, `500`.
 
 ---
 

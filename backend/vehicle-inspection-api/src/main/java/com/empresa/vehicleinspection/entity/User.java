@@ -56,4 +56,7 @@ public class User {
     @Enumerated(EnumType.STRING)
     @Column(name = "sta_usr", nullable = false, length = 20)
     private RecordStatus status;
+
+    @Column(name = "mcp_usr", nullable = false)
+    private boolean mustChangePassword;
 }

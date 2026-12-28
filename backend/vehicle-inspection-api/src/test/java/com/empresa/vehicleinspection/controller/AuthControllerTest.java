@@ -11,15 +11,21 @@ import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -35,6 +41,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -44,6 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(AuthControllerTest.ProtectedProbeConfig.class)
 @ActiveProfiles("dev")
 @TestPropertySource(properties = {
         "app.jwt.secret=test-only-jwt-secret-key-with-at-least-32-bytes-length",
@@ -98,6 +106,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.user.phone").value("0991112233"))
                 .andExpect(jsonPath("$.user.role").value("INSPECTOR"))
                 .andExpect(jsonPath("$.user.active").value(true))
+                .andExpect(jsonPath("$.user.mustChangePassword").value(false))
                 .andExpect(content().string(not(containsString("passwordHash"))))
                 .andReturn();
 
@@ -120,6 +129,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.phone").value(nullValue()))
                 .andExpect(jsonPath("$.role").value("INSPECTOR"))
                 .andExpect(jsonPath("$.active").value(true))
+                .andExpect(jsonPath("$.mustChangePassword").value(false))
                 .andExpect(content().string(not(containsString("passwordHash"))))
                 .andExpect(content().string(not(containsString(token))));
     }
@@ -315,6 +325,148 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
                 .andExpect(jsonPath("$.message").value("Sesión no válida o expirada."));
+    }
+
+    @Test
+    void firstLoginBlocksProtectedRoutesUntilPasswordIsChangedAndUnlocksAfterward() throws Exception {
+        User tempUser = buildUser(4L, VALID_CEDULA_1, "TempPass123", RecordStatus.ACTIVE, "0991112233", "temp@empresa.local");
+        tempUser.setMustChangePassword(true);
+        when(userRepository.findByNationalId(VALID_CEDULA_1)).thenReturn(Optional.of(tempUser));
+        when(userRepository.findById(4L)).thenReturn(Optional.of(tempUser));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // Login succeeds and flags mustChangePassword = true
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"identification\":\"" + VALID_CEDULA_1 + "\",\"password\":\"TempPass123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.user.mustChangePassword").value(true))
+                .andReturn();
+
+        String initialToken = objectMapper.readTree(loginResult.getResponse().getContentAsString())
+                .get("accessToken")
+                .asString();
+
+        // /auth/me remains accessible while password change is pending
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + initialToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mustChangePassword").value(true));
+
+        // Other protected routes are blocked with 403 PASSWORD_CHANGE_REQUIRED
+        mockMvc.perform(get("/api/v1/test-protected")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + initialToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"))
+                .andExpect(jsonPath("$.message").value("Debes cambiar tu contraseña temporal antes de continuar."));
+
+        // Changing password clears mustChangePassword, stores BCrypt hash, and returns a fresh 12-hour JWT
+        MvcResult changeResult = mockMvc.perform(post("/api/v1/auth/change-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + initialToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"TempPass123\",\"newPassword\":\"NuevaClave2026\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.expiresIn").value(43200))
+                .andExpect(jsonPath("$.user.mustChangePassword").value(false))
+                .andExpect(content().string(not(containsString("NuevaClave2026"))))
+                .andExpect(content().string(not(containsString("passwordHash"))))
+                .andReturn();
+
+        assertThat(tempUser.isMustChangePassword()).isFalse();
+        assertThat(tempUser.getPasswordHash()).isNotEqualTo("NuevaClave2026");
+        assertThat(passwordEncoder.matches("NuevaClave2026", tempUser.getPasswordHash())).isTrue();
+
+        String refreshedToken = objectMapper.readTree(changeResult.getResponse().getContentAsString())
+                .get("accessToken")
+                .asString();
+
+        // Protected route is now unlocked
+        mockMvc.perform(get("/api/v1/test-protected")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + refreshedToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("ok"));
+    }
+
+    @Test
+    void changePasswordRejectsWrongCurrentPasswordInvalidPolicyAndSamePassword() throws Exception {
+        User tempUser = buildUser(5L, VALID_CEDULA_1, "TempPass123", RecordStatus.ACTIVE, "0991112233", "temp@empresa.local");
+        tempUser.setMustChangePassword(true);
+        when(userRepository.findByNationalId(VALID_CEDULA_1)).thenReturn(Optional.of(tempUser));
+        when(userRepository.findById(5L)).thenReturn(Optional.of(tempUser));
+
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"identification\":\"" + VALID_CEDULA_1 + "\",\"password\":\"TempPass123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String token = objectMapper.readTree(loginResult.getResponse().getContentAsString())
+                .get("accessToken")
+                .asString();
+
+        // Wrong current password
+        mockMvc.perform(post("/api/v1/auth/change-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"WrongCurrent1\",\"newPassword\":\"NuevaClave2026\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"))
+                .andExpect(jsonPath("$.message").value("La contraseña actual es incorrecta."));
+
+        // Invalid new password policy (too short, missing uppercase, missing digit, contains whitespace)
+        String[] invalidPasswords = {"Short1A", "sinmayuscula1", "SinNumeroAa", "Con Espacio1"};
+        for (String invalidPassword : invalidPasswords) {
+            mockMvc.perform(post("/api/v1/auth/change-password")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"currentPassword\":\"TempPass123\",\"newPassword\":\"" + invalidPassword + "\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+
+        // Same password as current
+        mockMvc.perform(post("/api/v1/auth/change-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"TempPass123\",\"newPassword\":\"TempPass123\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.message").value("La nueva contraseña debe ser diferente a la contraseña actual."));
+
+        assertThat(tempUser.isMustChangePassword()).isTrue();
+    }
+
+    @Test
+    void changePasswordRequiresAuthentication() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/change-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"TempPass123\",\"newPassword\":\"NuevaClave2026\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @TestConfiguration
+    static class ProtectedProbeConfig {
+        @Bean
+        ProtectedProbeController protectedProbeController() {
+            return new ProtectedProbeController();
+        }
+    }
+
+    @RestController
+    static class ProtectedProbeController {
+        @GetMapping("/api/v1/test-protected")
+        ResponseEntity<String> probe() {
+            return ResponseEntity.ok("ok");
+        }
     }
 
     private User buildUser(

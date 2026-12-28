@@ -37,6 +37,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String INVALID_SESSION_MESSAGE = "Sesión no válida o expirada.";
     private static final String ACCESS_DENIED_MESSAGE = "No se puede acceder con estas credenciales.";
+    private static final String PASSWORD_CHANGE_REQUIRED_CODE = "PASSWORD_CHANGE_REQUIRED";
+    private static final String PASSWORD_CHANGE_REQUIRED_MESSAGE = "Debes cambiar tu contraseña temporal antes de continuar.";
 
     private final JwtTokenService jwtTokenService;
     private final UserRepository userRepository;
@@ -90,6 +92,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        if (user.isMustChangePassword() && !isAllowedDuringPasswordChange(request)) {
+            errorResponseWriter.write(
+                    request,
+                    response,
+                    HttpStatus.FORBIDDEN,
+                    PASSWORD_CHANGE_REQUIRED_CODE,
+                    PASSWORD_CHANGE_REQUIRED_MESSAGE
+            );
+            return;
+        }
+
         CurrentUser currentUser = new CurrentUser(
                 user.getId(),
                 user.getNationalId(),
@@ -105,6 +118,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         SecurityContextHolder.getContext().setAuthentication(authentication);
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * Allows only profile lookup, password change, and public login while a temporary password
+     * change is still pending.
+     */
+    private boolean isAllowedDuringPasswordChange(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        String method = request.getMethod();
+        return ("GET".equalsIgnoreCase(method) && "/api/v1/auth/me".equals(path))
+                || ("POST".equalsIgnoreCase(method) && "/api/v1/auth/change-password".equals(path))
+                || ("POST".equalsIgnoreCase(method) && "/api/v1/auth/login".equals(path));
     }
 
     /**
