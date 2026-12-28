@@ -1,0 +1,100 @@
+import '../../core/network/api_client.dart';
+import '../../core/network/api_exception.dart';
+import '../../domain/entities/auth_session.dart';
+import '../../domain/entities/inspector_profile.dart';
+import '../../domain/repositories/auth_repository.dart';
+import '../datasources/local/auth_local_datasource.dart';
+import '../datasources/remote/auth_remote_datasource.dart';
+
+/// Coordinates remote authentication calls with local JWT and profile storage.
+class AuthRepositoryImpl implements AuthRepository {
+  AuthRepositoryImpl({
+    required AuthRemoteDataSource remoteDataSource,
+    required AuthLocalDataSource localDataSource,
+    DateTime Function()? clock,
+  })  : _remoteDataSource = remoteDataSource,
+        _localDataSource = localDataSource,
+        _clock = clock ?? DateTime.now;
+
+  final AuthRemoteDataSource _remoteDataSource;
+  final AuthLocalDataSource _localDataSource;
+  final DateTime Function() _clock;
+
+  @override
+  Future<AuthSession> login({
+    required String identification,
+    required String password,
+  }) async {
+    final response = await _remoteDataSource.login(
+      identification: identification,
+      password: password,
+    );
+
+    await _localDataSource.saveToken(response.accessToken);
+    await _localDataSource.saveCachedProfile(response.user);
+
+    return response.toAuthSession(now: _clock());
+  }
+
+  @override
+  Future<InspectorProfile> getCurrentProfile() async {
+    try {
+      final profileModel = await _remoteDataSource.getCurrentProfile();
+      await _localDataSource.saveCachedProfile(profileModel);
+      return profileModel.toEntity();
+    } on ApiException catch (e) {
+      await _handleAuthError(e);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<AuthSession> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    try {
+      final response = await _remoteDataSource.changePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
+
+      // Replace the previous JWT and persist the updated profile (mustChangePassword: false).
+      await _localDataSource.saveToken(response.accessToken);
+      await _localDataSource.saveCachedProfile(response.user);
+
+      return response.toAuthSession(now: _clock());
+    } on ApiException catch (e) {
+      await _handleAuthError(e);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> logoutLocal() {
+    return _localDataSource.clearAuthData();
+  }
+
+  @override
+  Future<InspectorProfile?> getCachedProfile() async {
+    final cached = await _localDataSource.readCachedProfile();
+    return cached?.toEntity();
+  }
+
+  @override
+  Future<bool> hasStoredToken() {
+    return _localDataSource.hasToken();
+  }
+
+  Future<void> _handleAuthError(ApiException exception) async {
+    if (exception.status == 401) {
+      await _localDataSource.clearAuthData();
+      return;
+    }
+
+    if (exception.status == 403 &&
+        exception.code == ApiClient.passwordChangeRequiredCode) {
+      await _localDataSource.markPasswordChangeRequired();
+    }
+  }
+}

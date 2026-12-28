@@ -1,15 +1,86 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vehicle_inspection_app/app/routes/app_routes.dart';
+import 'package:vehicle_inspection_app/domain/entities/auth_session.dart';
+import 'package:vehicle_inspection_app/domain/entities/inspector_profile.dart';
+import 'package:vehicle_inspection_app/domain/repositories/auth_repository.dart';
 import 'package:vehicle_inspection_app/main.dart';
+import 'package:vehicle_inspection_app/presentation/providers/auth_provider.dart';
+
+InspectorProfile _testProfile({bool mustChangePassword = false}) {
+  return InspectorProfile(
+    id: 1,
+    identification: '0100000017',
+    firstName: 'Carlos Andres',
+    lastName: 'Mendoza Paredes',
+    email: 'inspector1@empresa.local',
+    phone: '0991112233',
+    role: 'INSPECTOR',
+    active: true,
+    mustChangePassword: mustChangePassword,
+  );
+}
+
+class _StubAuthRepository implements AuthRepository {
+  _StubAuthRepository({
+    this.storedToken = false,
+    this.profileCompleter,
+    this.profile,
+  });
+
+  final bool storedToken;
+  final Completer<InspectorProfile>? profileCompleter;
+  final InspectorProfile? profile;
+
+  @override
+  Future<bool> hasStoredToken() async => storedToken;
+
+  @override
+  Future<InspectorProfile> getCurrentProfile() {
+    if (profileCompleter != null) {
+      return profileCompleter!.future;
+    }
+    return Future<InspectorProfile>.value(profile ?? _testProfile());
+  }
+
+  @override
+  Future<InspectorProfile?> getCachedProfile() async => profile;
+
+  @override
+  Future<AuthSession> login({
+    required String identification,
+    required String password,
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AuthSession> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> logoutLocal() async {}
+}
 
 void main() {
   testWidgets('navigates across all base application routes', (tester) async {
-    await tester.pumpWidget(const VehicleInspectionApp());
+    final authProvider = AuthProvider(repository: _StubAuthRepository());
+
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: authProvider,
+        initialRoute: AppRoutes.home,
+      ),
+    );
     expect(find.text('Inicio'), findsOneWidget);
 
     final expectedRoutes = <String, String>{
       AppRoutes.login: 'Iniciar sesión',
+      AppRoutes.changePassword: 'Cambiar contraseña',
       AppRoutes.myInspections: 'Mis revisiones',
       AppRoutes.createInspection: 'Crear revisión',
       AppRoutes.checklist: 'Checklist',
@@ -28,5 +99,50 @@ void main() {
       navigator.pop();
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('SplashScreen waits for initialization without flashing Home and redirects to Login when unauthenticated', (tester) async {
+    final authProvider = AuthProvider(
+      repository: _StubAuthRepository(storedToken: false),
+    );
+
+    await tester.pumpWidget(VehicleInspectionApp(authProvider: authProvider));
+    expect(find.text('Verificando sesión…'), findsOneWidget);
+    expect(find.text('Inicio'), findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Iniciar sesión'), findsWidgets);
+  });
+
+  testWidgets('SplashScreen redirects to Home when authenticated', (tester) async {
+    final authProvider = AuthProvider(
+      repository: _StubAuthRepository(
+        storedToken: true,
+        profile: _testProfile(mustChangePassword: false),
+      ),
+    );
+
+    await tester.pumpWidget(VehicleInspectionApp(authProvider: authProvider));
+    await tester.pumpAndSettle();
+    expect(find.text('Inicio'), findsOneWidget);
+  });
+
+  testWidgets('SplashScreen redirects to ChangePassword when required without flashing Home', (tester) async {
+    final completer = Completer<InspectorProfile>();
+    final authProvider = AuthProvider(
+      repository: _StubAuthRepository(
+        storedToken: true,
+        profileCompleter: completer,
+      ),
+    );
+
+    await tester.pumpWidget(VehicleInspectionApp(authProvider: authProvider));
+    await tester.pump();
+    expect(find.text('Verificando sesión…'), findsOneWidget);
+    expect(find.text('Inicio'), findsNothing);
+
+    completer.complete(_testProfile(mustChangePassword: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Cambiar contraseña'), findsWidgets);
   });
 }
