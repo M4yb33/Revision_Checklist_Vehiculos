@@ -18,7 +18,11 @@ enum AuthStatus {
 
 /// Centralized authentication state manager backed by [AuthRepository].
 class AuthProvider extends ChangeNotifier {
-  AuthProvider({required AuthRepository repository}) : _repository = repository;
+  AuthProvider({
+    required AuthRepository repository,
+    bool strictSession = false,
+  })  : _repository = repository,
+        _strictSession = strictSession;
 
   static const String _sessionExpiredMessage = 'Sesión no válida o expirada.';
   static const String _passwordChangeRequiredMessage =
@@ -29,6 +33,7 @@ class AuthProvider extends ChangeNotifier {
       'Ocurrió un error inesperado. Intenta nuevamente.';
 
   final AuthRepository _repository;
+  final bool _strictSession;
 
   AuthStatus _status = AuthStatus.initial;
   InspectorProfile? _profile;
@@ -50,12 +55,20 @@ class AuthProvider extends ChangeNotifier {
   bool get requiresPasswordChange =>
       _status == AuthStatus.passwordChangeRequired;
 
-  /// Restores an existing session on app startup without granting offline access
-  /// on server/configuration errors or when a mandatory password change is pending.
+  /// Initializes session state on app startup.
+  ///
+  /// When [strictSession] is enabled, any previous in-memory token is discarded
+  /// and the user must always authenticate again (no automatic offline restore).
   Future<void> initialize() async {
     _status = AuthStatus.loading;
     _errorMessage = null;
     notifyListeners();
+
+    if (_strictSession) {
+      await _repository.logoutLocal();
+      _setUnauthenticated();
+      return;
+    }
 
     final hasToken = await _repository.hasStoredToken();
     if (!hasToken) {
@@ -172,6 +185,54 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Updates only the authenticated inspector's email and optional phone number.
+  Future<bool> updateProfile({
+    required String email,
+    String? phone,
+  }) async {
+    _isBusy = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final updatedProfile = await _repository.updateProfile(
+        email: email,
+        phone: phone,
+      );
+      _applyOnlineProfile(updatedProfile, notify: false);
+      return true;
+    } on ApiException catch (e) {
+      if (e.status == 401) {
+        await handleUnauthorized(message: e.message);
+      } else if (e.status == 403 &&
+          e.code == ApiClient.passwordChangeRequiredCode) {
+        await handlePasswordChangeRequired(message: e.message);
+      } else {
+        _errorMessage = e.message;
+      }
+      return false;
+    } catch (_) {
+      _errorMessage = _unexpectedErrorMessage;
+      return false;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Synchronously invalidates the active in-memory session when the app leaves
+  /// the foreground so no protected screen can remain visible on resume.
+  ///
+  /// Preserves all SQLite operational tables and `sync_queue`.
+  Future<void> invalidateOnBackground() {
+    _profile = null;
+    _session = null;
+    _status = AuthStatus.unauthenticated;
+    _errorMessage = null;
+    notifyListeners();
+    return logout();
+  }
+
   /// Clears local authentication data while preserving SQLite data and `sync_queue`.
   ///
   /// Concurrent calls share the same in-flight future to prevent duplicate logouts.
@@ -220,6 +281,33 @@ class AuthProvider extends ChangeNotifier {
     }
     _errorMessage = null;
     notifyListeners();
+  }
+
+  /// Lightweight connectivity check against the backend while a session is active.
+  ///
+  /// Returns `true` when the server responds (even with an HTTP error), and
+  /// `false` only on real network/timeout errors—preserving the active session.
+  Future<bool> checkBackendReachable() async {
+    if (!isAuthenticated) {
+      return true;
+    }
+    try {
+      await _repository.getCurrentProfile();
+      return true;
+    } on ApiException catch (e) {
+      if (e.isNetworkError) {
+        return false;
+      }
+      if (e.status == 401) {
+        await handleUnauthorized(message: e.message);
+      } else if (e.status == 403 &&
+          e.code == ApiClient.passwordChangeRequiredCode) {
+        await handlePasswordChangeRequired(message: e.message);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _handleRestoreApiException(ApiException exception) async {

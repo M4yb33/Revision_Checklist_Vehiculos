@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vehicle_inspection_app/core/constants/api_constants.dart';
 import 'package:vehicle_inspection_app/core/network/api_client.dart';
@@ -60,13 +60,46 @@ ResponseBody _jsonResponse(int statusCode, Map<String, dynamic> body) {
 }
 
 void main() {
-  test('uses default baseUrl and configured timeouts', () {
+  test('uses platform-resolved baseUrl and configured timeouts', () {
     final client = ApiClient();
 
-    expect(client.dio.options.baseUrl, 'http://10.0.2.2:8080/api/v1');
+    expect(client.dio.options.baseUrl, ApiConstants.baseUrl);
     expect(client.dio.options.connectTimeout, ApiConstants.connectTimeout);
     expect(client.dio.options.receiveTimeout, ApiConstants.receiveTimeout);
     expect(client.dio.options.sendTimeout, ApiConstants.sendTimeout);
+
+    expect(
+      ApiConstants.resolveBaseUrl(
+        configuredOverride: '',
+        isWebOverride: false,
+        platformOverride: TargetPlatform.android,
+      ),
+      'http://10.0.2.2:8080/api/v1',
+    );
+    expect(
+      ApiConstants.resolveBaseUrl(
+        configuredOverride: '',
+        isWebOverride: false,
+        platformOverride: TargetPlatform.iOS,
+      ),
+      'http://localhost:8080/api/v1',
+    );
+    expect(
+      ApiConstants.resolveBaseUrl(
+        configuredOverride: '',
+        isWebOverride: true,
+        platformOverride: TargetPlatform.android,
+      ),
+      'http://localhost:8080/api/v1',
+    );
+    expect(
+      ApiConstants.resolveBaseUrl(
+        configuredOverride: 'http://192.168.1.50:8080/api/v1',
+        isWebOverride: false,
+        platformOverride: TargetPlatform.android,
+      ),
+      'http://192.168.1.50:8080/api/v1',
+    );
   });
 
   test('parses backend unified error format', () {

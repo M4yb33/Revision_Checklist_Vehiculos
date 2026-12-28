@@ -3,11 +3,13 @@ package com.empresa.vehicleinspection.service;
 import com.empresa.vehicleinspection.dto.ChangePasswordRequest;
 import com.empresa.vehicleinspection.dto.LoginRequest;
 import com.empresa.vehicleinspection.dto.LoginResponse;
+import com.empresa.vehicleinspection.dto.UpdateProfileRequest;
 import com.empresa.vehicleinspection.dto.UserProfileResponse;
 import com.empresa.vehicleinspection.entity.RecordStatus;
 import com.empresa.vehicleinspection.entity.User;
 import com.empresa.vehicleinspection.entity.UserRole;
 import com.empresa.vehicleinspection.exception.BadRequestException;
+import com.empresa.vehicleinspection.exception.ConflictException;
 import com.empresa.vehicleinspection.exception.ForbiddenException;
 import com.empresa.vehicleinspection.exception.UnauthorizedException;
 import com.empresa.vehicleinspection.repository.UserRepository;
@@ -18,6 +20,8 @@ import com.empresa.vehicleinspection.util.EcuadorianIdValidator;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
 
 /**
  * Handles JWT authentication and loads the authenticated inspector profile.
@@ -123,6 +127,51 @@ public class AuthService {
         }
 
         return UserProfileResponse.fromUser(user);
+    }
+
+    /**
+     * Updates only the authenticated inspector's email and optional phone number in PostgreSQL.
+     *
+     * <p>Rejects duplicate emails belonging to another account with HTTP 409 and never modifies
+     * identification, role, status, password hash, or account ID.
+     *
+     * @param request validated contact update payload
+     * @return updated inspector profile
+     * @throws ConflictException if another account already uses the requested email
+     * @throws UnauthorizedException if the session is invalid or the account is inactive
+     * @throws ForbiddenException if the account does not have the {@link UserRole#INSPECTOR} role
+     */
+    @Transactional
+    public UserProfileResponse updateAuthenticatedProfile(UpdateProfileRequest request) {
+        CurrentUser currentUser = currentUserProvider.getCurrentUser();
+        User user = userRepository.findById(currentUser.id())
+                .orElseThrow(() -> new UnauthorizedException(INVALID_SESSION_MESSAGE));
+
+        if (user.getStatus() != RecordStatus.ACTIVE) {
+            throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+        }
+
+        if (user.getRole() != UserRole.INSPECTOR) {
+            throw new ForbiddenException(ACCESS_DENIED_MESSAGE);
+        }
+
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmailIgnoreCaseAndIdNot(normalizedEmail, user.getId())) {
+            throw new ConflictException(
+                    "CONFLICT",
+                    "El correo electrónico ya está registrado en otra cuenta."
+            );
+        }
+
+        String normalizedPhone = (request.phone() == null || request.phone().isBlank())
+                ? null
+                : request.phone().trim();
+
+        user.setEmail(normalizedEmail);
+        user.setPhone(normalizedPhone);
+        User saved = userRepository.save(user);
+
+        return UserProfileResponse.fromUser(saved);
     }
 
     /**

@@ -15,6 +15,11 @@ abstract interface class AuthRemoteDataSource {
 
   Future<UserProfileModel> getCurrentProfile();
 
+  Future<UserProfileModel> updateProfile({
+    required String email,
+    String? phone,
+  });
+
   Future<LoginResponseModel> changePassword({
     required String currentPassword,
     required String newPassword,
@@ -57,6 +62,27 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   Future<UserProfileModel> getCurrentProfile() async {
     try {
       final response = await _apiClient.dio.get<dynamic>(mePath);
+      return UserProfileModel.fromJson(_requireJsonMap(response.data));
+    } on DioException catch (e) {
+      throw ApiClient.mapDioException(e);
+    } on FormatException {
+      throw _invalidResponseException();
+    }
+  }
+
+  @override
+  Future<UserProfileModel> updateProfile({
+    required String email,
+    String? phone,
+  }) async {
+    try {
+      final response = await _apiClient.dio.patch<dynamic>(
+        mePath,
+        data: <String, dynamic>{
+          'email': email,
+          'phone': phone,
+        },
+      );
       return UserProfileModel.fromJson(_requireJsonMap(response.data));
     } on DioException catch (e) {
       throw ApiClient.mapDioException(e);

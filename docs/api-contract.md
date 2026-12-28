@@ -148,8 +148,30 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 }
 ```
 
-- **Validaciones:** consulta los datos vigentes del inspector directamente en PostgreSQL usando el usuario autenticado del contexto de seguridad (nunca se limita a claims del JWT). Si la cuenta fue eliminada o desactivada (`401`) o dejó de tener rol `INSPECTOR` (`403`) después de emitir el token, bloquea el acceso. Si el token expiró sin conexión, el cliente móvil conserva sus datos locales y solicita nuevo login antes de sincronizar.
+- **Validaciones:** consulta los datos vigentes del inspector directamente en PostgreSQL usando el usuario autenticado del contexto de seguridad (nunca se limita a claims del JWT). Si la cuenta fue eliminada o desactivada (`401`) o dejó de tener rol `INSPECTOR` (`403`) después de emitir el token, bloquea el acceso.
 - **Errores:** `401`, `403`, `500`.
+
+---
+
+### 2a. `PATCH /api/v1/auth/me` — Actualizar correo y teléfono del revisor autenticado
+- **Responsable:** Persona A | **Auth:** `INSPECTOR`
+
+**Entrada:**
+```json
+{
+  "email": "nuevo@ejemplo.com",
+  "phone": "0991234567"
+}
+```
+
+**Salida (`200 OK`):** devuelve `UserProfileResponse` actualizado.
+
+- **Validaciones:**
+  - Actualiza **exclusivamente** `email` (obligatorio, formato válido, máximo 120 caracteres) y `phone` (opcional, 7–20 caracteres numéricos/`+`/`-`/`()`/espacios).
+  - Rechaza con `400` cualquier campo no permitido (`id`, `identification`, `role`, `status`, `active`, `mustChangePassword`).
+  - Rechaza con `409 CONFLICT` si el correo electrónico ya pertenece a otra cuenta.
+  - Bloqueado con `403 PASSWORD_CHANGE_REQUIRED` mientras `mustChangePassword == true`.
+- **Errores:** `400`, `401`, `403`, `409`, `500`.
 
 ---
 

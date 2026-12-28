@@ -12,6 +12,12 @@ abstract interface class AuthRepository {
   /// Fetches the live inspector profile from the backend and refreshes the local cache.
   Future<InspectorProfile> getCurrentProfile();
 
+  /// Updates only the authenticated inspector's email and optional phone number.
+  Future<InspectorProfile> updateProfile({
+    required String email,
+    String? phone,
+  });
+
   /// Changes the authenticated inspector's password, replaces the stored JWT, and updates cache.
   Future<AuthSession> changePassword({
     required String currentPassword,

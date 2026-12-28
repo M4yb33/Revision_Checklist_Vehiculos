@@ -109,3 +109,58 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
     await prefs.remove(cachedProfileKey);
   }
 }
+
+/// Strictly volatile in-memory authentication store used for strict session policy.
+///
+/// Keeps both the JWT (via [MemoryTokenStorage]) and the active inspector profile
+/// exclusively in RAM. Never persists credentials, tokens, or profiles to disk,
+/// and never touches SQLite or `sync_queue`.
+class InMemoryAuthLocalDataSource implements AuthLocalDataSource {
+  InMemoryAuthLocalDataSource({required TokenStorage tokenStorage})
+      : _tokenStorage = tokenStorage;
+
+  final TokenStorage _tokenStorage;
+  UserProfileModel? _profile;
+
+  @override
+  Future<void> saveToken(String token) => _tokenStorage.saveToken(token);
+
+  @override
+  Future<String?> readToken() => _tokenStorage.readToken();
+
+  @override
+  Future<bool> hasToken() => _tokenStorage.hasToken();
+
+  @override
+  Future<void> saveCachedProfile(UserProfileModel profile) async {
+    _profile = profile;
+  }
+
+  @override
+  Future<UserProfileModel?> readCachedProfile() async => _profile;
+
+  @override
+  Future<void> markPasswordChangeRequired() async {
+    final current = _profile;
+    if (current == null || current.mustChangePassword) {
+      return;
+    }
+    _profile = UserProfileModel(
+      id: current.id,
+      identification: current.identification,
+      firstName: current.firstName,
+      lastName: current.lastName,
+      email: current.email,
+      phone: current.phone,
+      role: current.role,
+      active: current.active,
+      mustChangePassword: true,
+    );
+  }
+
+  @override
+  Future<void> clearAuthData() async {
+    await _tokenStorage.deleteToken();
+    _profile = null;
+  }
+}

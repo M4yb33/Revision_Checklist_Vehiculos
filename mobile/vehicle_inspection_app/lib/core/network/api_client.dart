@@ -70,7 +70,8 @@ class ApiClient {
           error: ApiError(
             status: 0,
             code: 'TIMEOUT',
-            message: 'Tiempo de espera agotado al conectar con el servidor.',
+            message:
+                'Tiempo de espera agotado al conectar con el servidor. Verifica que el servicio esté disponible.',
           ),
         ),
       DioExceptionType.connectionError => const ApiException(
@@ -78,7 +79,8 @@ class ApiClient {
           error: ApiError(
             status: 0,
             code: 'NETWORK_ERROR',
-            message: 'No se pudo establecer conexión con el servidor.',
+            message:
+                'No se pudo establecer conexión con el servidor. Verifica tu red o la dirección del servidor.',
           ),
         ),
       _ => ApiException(

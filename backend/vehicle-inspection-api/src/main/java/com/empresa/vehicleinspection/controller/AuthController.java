@@ -4,6 +4,7 @@ import com.empresa.vehicleinspection.config.OpenApiConfig;
 import com.empresa.vehicleinspection.dto.ChangePasswordRequest;
 import com.empresa.vehicleinspection.dto.LoginRequest;
 import com.empresa.vehicleinspection.dto.LoginResponse;
+import com.empresa.vehicleinspection.dto.UpdateProfileRequest;
 import com.empresa.vehicleinspection.dto.UserProfileResponse;
 import com.empresa.vehicleinspection.exception.ApiErrorResponse;
 import com.empresa.vehicleinspection.service.AuthService;
@@ -17,6 +18,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -67,6 +69,26 @@ public class AuthController {
         })
         public ResponseEntity<UserProfileResponse> me() {
                 return ResponseEntity.ok(authService.getAuthenticatedProfile());
+        }
+
+        /**
+         * Updates only the email and phone number of the authenticated inspector.
+         */
+        @PatchMapping("/me")
+        @Operation(
+                        summary = "Actualizar correo y teléfono del revisor autenticado",
+                        description = "Actualiza exclusivamente el correo electrónico y el número telefónico del revisor autenticado. Rechaza cualquier otro campo no permitido."
+        )
+        @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH_SCHEME)
+        @ApiResponses({
+                        @ApiResponse(responseCode = "200", description = "Perfil actualizado correctamente"),
+                        @ApiResponse(responseCode = "400", description = "Datos inválidos o intento de modificar campos no permitidos", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+                        @ApiResponse(responseCode = "401", description = "Token ausente, inválido, expirado o cuenta inactiva", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+                        @ApiResponse(responseCode = "403", description = "Rol sin autorización o cambio de contraseña temporal pendiente", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+                        @ApiResponse(responseCode = "409", description = "El correo electrónico ya está registrado en otra cuenta", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        })
+        public ResponseEntity<UserProfileResponse> updateMe(@Valid @RequestBody UpdateProfileRequest request) {
+                return ResponseEntity.ok(authService.updateAuthenticatedProfile(request));
         }
 
         /**

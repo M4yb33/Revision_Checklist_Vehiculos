@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vehicle_inspection_app/app/routes/app_routes.dart';
+import 'package:vehicle_inspection_app/core/sync/pending_sync_counter.dart';
 import 'package:vehicle_inspection_app/domain/entities/auth_session.dart';
 import 'package:vehicle_inspection_app/domain/entities/inspector_profile.dart';
 import 'package:vehicle_inspection_app/domain/repositories/auth_repository.dart';
@@ -49,6 +50,13 @@ class _StubAuthRepository implements AuthRepository {
   Future<InspectorProfile?> getCachedProfile() async => profile;
 
   @override
+  Future<InspectorProfile> updateProfile({
+    required String email,
+    String? phone,
+  }) =>
+      throw UnimplementedError();
+
+  @override
   Future<AuthSession> login({
     required String identification,
     required String password,
@@ -68,19 +76,28 @@ class _StubAuthRepository implements AuthRepository {
 
 void main() {
   testWidgets('navigates across all base application routes', (tester) async {
-    final authProvider = AuthProvider(repository: _StubAuthRepository());
+    final authProvider = AuthProvider(
+      repository: _StubAuthRepository(
+        storedToken: true,
+        profile: _testProfile(),
+      ),
+    );
+    await authProvider.initialize();
 
     await tester.pumpWidget(
       VehicleInspectionApp(
         authProvider: authProvider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
         initialRoute: AppRoutes.home,
       ),
     );
+    await tester.pumpAndSettle();
     expect(find.text('Inicio'), findsOneWidget);
 
     final expectedRoutes = <String, String>{
       AppRoutes.login: 'Iniciar sesión',
       AppRoutes.changePassword: 'Cambiar contraseña',
+      AppRoutes.profile: 'Perfil del revisor',
       AppRoutes.myInspections: 'Mis revisiones',
       AppRoutes.createInspection: 'Crear revisión',
       AppRoutes.checklist: 'Checklist',
@@ -106,11 +123,23 @@ void main() {
       repository: _StubAuthRepository(storedToken: false),
     );
 
-    await tester.pumpWidget(VehicleInspectionApp(authProvider: authProvider));
-    expect(find.text('Verificando sesión…'), findsOneWidget);
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: authProvider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+      ),
+    );
+    // Phase 2: only Emapa.png appears in Splash (no second banner logo during Splash)
+    expect(find.byKey(const Key('splash_primary_logo')), findsOneWidget);
+    expect(find.byKey(const Key('login_emapa_banner')), findsNothing);
+    expect(find.text('Revisión de Vehículos'), findsOneWidget);
     expect(find.text('Inicio'), findsNothing);
 
+    // Phase 3 & 4: Hero transition to Login shows ONLY square Emapa.png emblem and login form
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('login_hero_emblem')), findsOneWidget);
+    expect(find.byKey(const Key('login_emapa_banner')), findsNothing);
+    expect(find.text('Bienvenido'), findsOneWidget);
     expect(find.text('Iniciar sesión'), findsWidgets);
   });
 
@@ -122,7 +151,12 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(VehicleInspectionApp(authProvider: authProvider));
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: authProvider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Inicio'), findsOneWidget);
   });
@@ -136,7 +170,12 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(VehicleInspectionApp(authProvider: authProvider));
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: authProvider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+      ),
+    );
     await tester.pump();
     expect(find.text('Verificando sesión…'), findsOneWidget);
     expect(find.text('Inicio'), findsNothing);

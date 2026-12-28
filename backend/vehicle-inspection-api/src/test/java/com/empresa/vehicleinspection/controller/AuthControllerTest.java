@@ -45,8 +45,11 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -455,6 +458,84 @@ class AuthControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void corsPreflightAllowsConfiguredDevOriginAndBlocksUnknownOrigin() throws Exception {
+        mockMvc.perform(options("/api/v1/auth/login")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:5000")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Content-Type, Authorization"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5000"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, containsString("POST")))
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS));
+
+        mockMvc.perform(options("/api/v1/auth/login")
+                        .header(HttpHeaders.ORIGIN, "http://unauthorized.example")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+    }
+
+    @Test
+    void patchMeUpdatesOnlyEmailAndPhoneAndRejectsDuplicateEmailOrDisallowedFields() throws Exception {
+        User inspector = buildUser(1L, VALID_CEDULA_1, "Revisor123*", RecordStatus.ACTIVE, "0991112233", "inspector1@empresa.local");
+        when(userRepository.findByNationalId(VALID_CEDULA_1)).thenReturn(Optional.of(inspector));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(inspector));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(userRepository.existsByEmailIgnoreCaseAndIdNot("nuevo@emapa.gob.ec", 1L)).thenReturn(false);
+        when(userRepository.existsByEmailIgnoreCaseAndIdNot("duplicado@emapa.gob.ec", 1L)).thenReturn(true);
+
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"identification\":\"" + VALID_CEDULA_1 + "\",\"password\":\"Revisor123*\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(loginResult.getResponse().getContentAsString())
+                .get("accessToken")
+                .asString();
+
+        // Valid update of email and phone
+        mockMvc.perform(patch("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"NUEVO@emapa.gob.ec\",\"phone\":\"0991234567\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("nuevo@emapa.gob.ec"))
+                .andExpect(jsonPath("$.phone").value("0991234567"))
+                .andExpect(jsonPath("$.identification").value(VALID_CEDULA_1))
+                .andExpect(jsonPath("$.role").value("INSPECTOR"))
+                .andExpect(content().string(not(containsString("passwordHash"))));
+
+        // Duplicate email returns 409 CONFLICT
+        mockMvc.perform(patch("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"duplicado@emapa.gob.ec\",\"phone\":\"0991234567\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+
+        // Invalid email/phone returns 400 VALIDATION_ERROR
+        mockMvc.perform(patch("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"correo-invalido\",\"phone\":\"abc\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        // Attempt to modify disallowed fields (identification, role, status) is rejected with 400
+        mockMvc.perform(patch("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nuevo@emapa.gob.ec\",\"phone\":\"0991234567\",\"identification\":\"1700000019\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        assertThat(inspector.getNationalId()).isEqualTo(VALID_CEDULA_1);
+        assertThat(inspector.getRole()).isEqualTo(UserRole.INSPECTOR);
     }
 
     @TestConfiguration

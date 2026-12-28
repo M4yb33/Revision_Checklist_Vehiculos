@@ -49,6 +49,24 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<InspectorProfile> updateProfile({
+    required String email,
+    String? phone,
+  }) async {
+    try {
+      final updatedModel = await _remoteDataSource.updateProfile(
+        email: email,
+        phone: phone,
+      );
+      await _localDataSource.saveCachedProfile(updatedModel);
+      return updatedModel.toEntity();
+    } on ApiException catch (e) {
+      await _handleAuthError(e);
+      rethrow;
+    }
+  }
+
+  @override
   Future<AuthSession> changePassword({
     required String currentPassword,
     required String newPassword,

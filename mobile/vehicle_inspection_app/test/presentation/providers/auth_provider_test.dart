@@ -47,6 +47,16 @@ class _FakeAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<InspectorProfile> updateProfile({
+    required String email,
+    String? phone,
+  }) async {
+    final updated = _sampleProfile().copyWith(email: email, phone: phone);
+    cachedProfile = updated;
+    return updated;
+  }
+
+  @override
   Future<AuthSession> login({
     required String identification,
     required String password,
@@ -333,6 +343,30 @@ void main() {
       expect(provider.status, AuthStatus.unauthenticated);
       expect(provider.profile, isNull);
       expect(provider.session, isNull);
+    });
+
+    test('strictSession always forces login on initialize and invalidateOnBackground clears session immediately', () async {
+      repository.storedToken = true;
+      repository.cachedProfile = _sampleProfile();
+      final strictProvider = AuthProvider(
+        repository: repository,
+        strictSession: true,
+      );
+
+      await strictProvider.initialize();
+      expect(strictProvider.status, AuthStatus.unauthenticated);
+      expect(strictProvider.profile, isNull);
+
+      await strictProvider.login(
+        identification: '0100000017',
+        password: 'Password1',
+      );
+      expect(strictProvider.status, AuthStatus.authenticated);
+
+      await strictProvider.invalidateOnBackground();
+      expect(strictProvider.status, AuthStatus.unauthenticated);
+      expect(strictProvider.profile, isNull);
+      expect(strictProvider.session, isNull);
     });
   });
 }

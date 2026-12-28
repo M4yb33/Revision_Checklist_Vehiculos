@@ -57,3 +57,31 @@ class SecureTokenStorage implements TokenStorage {
     return token != null;
   }
 }
+
+/// Strictly volatile in-memory token storage.
+///
+/// Never persists the JWT to disk, SharedPreferences, SQLite, or secure storage,
+/// ensuring re-authentication is always required on restart or backgrounding.
+class MemoryTokenStorage implements TokenStorage {
+  String? _token;
+
+  @override
+  Future<void> saveToken(String token) async {
+    final normalized = token.trim();
+    if (normalized.isEmpty) {
+      throw ArgumentError('Access token must not be empty.');
+    }
+    _token = normalized;
+  }
+
+  @override
+  Future<String?> readToken() async => _token;
+
+  @override
+  Future<void> deleteToken() async {
+    _token = null;
+  }
+
+  @override
+  Future<bool> hasToken() async => _token != null && _token!.isNotEmpty;
+}
