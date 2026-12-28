@@ -1,6 +1,7 @@
 package com.empresa.vehicleinspection;
 
 import com.empresa.vehicleinspection.repository.UserRepository;
+import com.empresa.vehicleinspection.service.InspectionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,6 +33,9 @@ class VehicleInspectionApplicationTests {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private InspectionService inspectionService;
 
     @MockitoBean
     private UserRepository userRepository;

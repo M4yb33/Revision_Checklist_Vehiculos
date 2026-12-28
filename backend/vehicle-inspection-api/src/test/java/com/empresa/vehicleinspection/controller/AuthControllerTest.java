@@ -6,6 +6,7 @@ import com.empresa.vehicleinspection.entity.UserRole;
 import com.empresa.vehicleinspection.repository.UserRepository;
 import com.empresa.vehicleinspection.security.CurrentUserProvider;
 import com.empresa.vehicleinspection.security.SecurityContextCurrentUserProvider;
+import com.empresa.vehicleinspection.service.InspectionService;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
@@ -74,6 +75,9 @@ class AuthControllerTest {
 
     @MockitoBean
     private UserRepository userRepository;
+
+    @MockitoBean
+    private InspectionService inspectionService;
 
     @Test
     void loginIssuesRealJwtAndMeReturnsLiveProfileFromDatabase() throws Exception {

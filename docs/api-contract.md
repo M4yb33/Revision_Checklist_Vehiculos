@@ -55,7 +55,7 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 2. **Colaboración entre revisores:** todos los usuarios con rol `INSPECTOR` activos pueden ver todas las hojas y editar las que estén en estado `DRAFT`.
 3. **Unicidad vehículo + semana:** si ya existe una hoja para `(vehicleId, weekStartDate)` con otro `uuid`, responder `409 CONFLICT`.
 4. **Control de concurrencia optimista (`baseVersion`):** al guardar cambios (detalles, novedades o cierre), el cliente envía `baseVersion` (último `versionNumber` conocido). Si la versión en servidor es mayor, responder `409 CONFLICT`.
-5. **Idempotencia por UUID:** al crear recursos con `uuid`, la creación devuelve `201 Created`; si se reenvía el mismo `uuid`, no se duplica y se devuelve `200 OK` con el recurso existente.
+5. **Idempotencia por UUID:** al crear recursos con `uuid`, la creación devuelve `201 Created`; si se reenvía el mismo `uuid` y payload, no se duplica y se devuelve `200 OK` con el recurso existente. Reutilizar el `uuid` con otro payload devuelve `409 CONFLICT`.
 6. **Estados de revisión (`DRAFT`, `COMPLETED`, `NOT_PERFORMED`):**
    - `COMPLETED` y `NOT_PERFORMED` son estados cerrados y **no se editan ni se reabren en esta fase** (`409 CONFLICT`).
    - Para finalizar como `COMPLETED` se exige **al menos un día registrado con todos los ítems del checklist marcados** (`GOOD` o `BAD`), y **ningún día registrado incompleto** (`result == null` o ítems faltantes).
@@ -436,10 +436,11 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 ```
 
 - **Validaciones:**
-  - `uuid` obligatorio (UUID válido). Si ya existe en BD: no duplica y responde **`200 OK`** con la revisión existente; si es nuevo, crea y responde **`201 Created`**.
+  - `uuid` obligatorio (UUID válido). Si se reenvía con un payload que coincide con los datos actuales de la revisión, no duplica y responde **`200 OK`** con la revisión existente; si el mismo `uuid` se reutiliza con datos distintos, responde **`409 CONFLICT`**.
   - `weekStartDate` obligatorio y debe ser **lunes** (`ISODOW = 1`).
   - `status` opcional (`DRAFT` por defecto); solo se admite `DRAFT` o `NOT_PERFORMED` al crear (no `COMPLETED`).
   - Si `status == NOT_PERFORMED`: el objeto `incident` (`uuid`, `occurredAt`, `description`) es **obligatorio** y se guarda junto con la revisión y su versión inicial en una **misma transacción**. Una revisión `NOT_PERFORMED` queda cerrada y no se reabre en esta fase.
+  - Si `status == DRAFT`, `incident` es opcional; si se envía, se registra con la revisión en la transacción inicial. También se pueden registrar novedades después mediante `POST /api/v1/inspections/{id}/incidents`.
   - `departmentId`, `vehicleId` (vehículo `ACTIVE`), `driverId` deben existir.
   - Si ya existe otra hoja para `(vehicleId, weekStartDate)` con distinto `uuid`: **`409 CONFLICT`**.
   - Asigna `inspectorId` del usuario actual, `checklistVersionId` de la versión vigente del checklist y crea la versión `versionNumber = 1` en `inspection_versions`.
@@ -672,7 +673,7 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
   - La revisión debe existir y estar en `DRAFT` (si es `COMPLETED` o `NOT_PERFORMED`: **`409 CONFLICT`**).
   - `uuid` obligatorio (UUID válido). Si ya existe en la revisión: no duplica, no genera nueva versión y responde **`200 OK`** con la novedad existente; si es nueva, crea y responde **`201 Created`**.
   - `baseVersion` obligatorio para novedades nuevas; si está desactualizada: **`409 CONFLICT`**.
-  - `description` obligatorio (no vacío, máximo 1000 caracteres) y `occurredAt` obligatorio.
+  - `description` obligatorio y no puede contener solo espacios; se eliminan espacios al inicio y al final y el texto resultante no puede exceder 1000 caracteres. `occurredAt` también es obligatorio.
   - Cada novedad nueva genera una nueva entrada en `inspection_versions` (`versionNumber + 1`, usuario actual y fecha/hora).
   - Las novedades **no se editan ni se eliminan**.
 - **Errores:** `400`, `401`, `404`, `409`, `500`.
