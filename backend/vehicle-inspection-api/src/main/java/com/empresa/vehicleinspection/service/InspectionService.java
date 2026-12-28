@@ -2,14 +2,21 @@ package com.empresa.vehicleinspection.service;
 
 import com.empresa.vehicleinspection.dto.request.CreateIncidentRequest;
 import com.empresa.vehicleinspection.dto.request.CreateInspectionRequest;
+import com.empresa.vehicleinspection.dto.request.AddIncidentRequest;
+import com.empresa.vehicleinspection.dto.request.UpdateInspectionDetailsRequest;
 import com.empresa.vehicleinspection.dto.response.IncidentResponse;
+import com.empresa.vehicleinspection.dto.response.IncidentWriteResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionDetailResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionResponse;
+import com.empresa.vehicleinspection.dto.response.UpdateInspectionDetailsResponse;
 import com.empresa.vehicleinspection.entity.ChecklistVersion;
+import com.empresa.vehicleinspection.entity.ChecklistVersionItem;
+import com.empresa.vehicleinspection.entity.ChecklistItem;
 import com.empresa.vehicleinspection.entity.Department;
 import com.empresa.vehicleinspection.entity.Driver;
 import com.empresa.vehicleinspection.entity.Incident;
 import com.empresa.vehicleinspection.entity.Inspection;
+import com.empresa.vehicleinspection.entity.InspectionDetail;
 import com.empresa.vehicleinspection.entity.InspectionStatus;
 import com.empresa.vehicleinspection.entity.InspectionVersion;
 import com.empresa.vehicleinspection.entity.RecordStatus;
@@ -23,6 +30,7 @@ import com.empresa.vehicleinspection.exception.ResourceNotFoundException;
 import com.empresa.vehicleinspection.exception.UnauthorizedException;
 import com.empresa.vehicleinspection.mapper.InspectionMapper;
 import com.empresa.vehicleinspection.repository.ChecklistVersionRepository;
+import com.empresa.vehicleinspection.repository.ChecklistVersionItemRepository;
 import com.empresa.vehicleinspection.repository.DepartmentRepository;
 import com.empresa.vehicleinspection.repository.DriverRepository;
 import com.empresa.vehicleinspection.repository.IncidentRepository;
@@ -37,6 +45,7 @@ import com.empresa.vehicleinspection.security.CurrentUserProvider;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,16 +56,20 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.HexFormat;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
 public class InspectionService {
 
     public record CreateInspectionResult(InspectionResponse response, boolean created) {
+    }
+
+    public record AddIncidentResult(IncidentWriteResponse response, boolean created) {
     }
 
     private final InspectionRepository inspectionRepository;
@@ -67,6 +80,7 @@ public class InspectionService {
     private final VehicleRepository vehicleRepository;
     private final DriverRepository driverRepository;
     private final ChecklistVersionRepository checklistVersionRepository;
+    private final ChecklistVersionItemRepository checklistVersionItemRepository;
     private final UserRepository userRepository;
     private final CurrentUserProvider currentUserProvider;
     private final TransactionTemplate transactionTemplate;
@@ -80,6 +94,7 @@ public class InspectionService {
             VehicleRepository vehicleRepository,
             DriverRepository driverRepository,
             ChecklistVersionRepository checklistVersionRepository,
+            ChecklistVersionItemRepository checklistVersionItemRepository,
             UserRepository userRepository,
             CurrentUserProvider currentUserProvider,
             TransactionTemplate transactionTemplate
@@ -92,6 +107,7 @@ public class InspectionService {
         this.vehicleRepository = vehicleRepository;
         this.driverRepository = driverRepository;
         this.checklistVersionRepository = checklistVersionRepository;
+        this.checklistVersionItemRepository = checklistVersionItemRepository;
         this.userRepository = userRepository;
         this.currentUserProvider = currentUserProvider;
         this.transactionTemplate = transactionTemplate;
@@ -181,7 +197,7 @@ public class InspectionService {
         saveInitialVersion(saved, inspector);
 
         if (request.incident() != null) {
-            saveIncident(saved, request.incident());
+            saveIncident(saved, request.incident(), inspector);
         }
 
         InspectionResponse response = InspectionMapper.toResponse(saved, 1, null, null, null);
@@ -320,6 +336,135 @@ public class InspectionService {
         );
     }
 
+    @Transactional
+    public UpdateInspectionDetailsResponse saveDetails(
+            Long inspectionId,
+            LocalDate inspectionDate,
+            UpdateInspectionDetailsRequest request
+    ) {
+        requireInspector();
+        Inspection inspection = inspectionRepository.findByIdForUpdate(inspectionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Revision no encontrada: " + inspectionId));
+        ensureDraft(inspection);
+        if (inspectionDate.isBefore(inspection.getWeekStartDate())
+                || inspectionDate.isAfter(inspection.getWeekStartDate().plusDays(6))) {
+            throw new BadRequestException(
+                    "VALIDATION_ERROR", "inspectionDate debe estar dentro de la semana de la revision"
+            );
+        }
+
+        InspectionVersion latestVersion = lockLatestInspectionVersion(inspectionId);
+        ensureBaseVersion(request.baseVersion(), latestVersion.getVersionNumber());
+        User actor = getCurrentInspector();
+
+        Map<Long, ChecklistItem> allowedItemsById = checklistVersionItemRepository
+                .findItemsByChecklistVersionId(inspection.getChecklistVersion().getId())
+                .stream()
+                .map(ChecklistVersionItem::getChecklistItem)
+                .filter(item -> item.getStatus() == RecordStatus.ACTIVE)
+                .collect(Collectors.toMap(ChecklistItem::getId, item -> item));
+        Set<Long> requestItemIds = new HashSet<>();
+        for (var detailInput : request.details()) {
+            if (!requestItemIds.add(detailInput.checklistItemId())) {
+                throw new BadRequestException(
+                        "VALIDATION_ERROR", "No se puede repetir checklistItemId en el mismo dia"
+                );
+            }
+            if (!allowedItemsById.containsKey(detailInput.checklistItemId())) {
+                throw new BadRequestException(
+                        "VALIDATION_ERROR",
+                        "El item no pertenece al checklist activo de la revision: "
+                                + detailInput.checklistItemId()
+                );
+            }
+        }
+
+        List<InspectionDetail> existingDetails = inspectionDetailRepository
+                .findByInspectionIdAndInspectionDateOrderByChecklistItemItemNumberAsc(
+                        inspectionId, inspectionDate
+                );
+        Map<Long, InspectionDetail> existingByItemId = existingDetails.stream()
+                .collect(Collectors.toMap(detail -> detail.getChecklistItem().getId(), detail -> detail));
+        List<InspectionDetail> savedDetails = new ArrayList<>();
+        LocalDateTime recordedAt = LocalDateTime.now(ZoneOffset.UTC);
+        for (var detailInput : request.details()) {
+            InspectionDetail detail = existingByItemId.remove(detailInput.checklistItemId());
+            if (detail == null) {
+                detail = new InspectionDetail();
+                detail.setInspection(inspection);
+                detail.setChecklistItem(allowedItemsById.get(detailInput.checklistItemId()));
+                detail.setInspectionDate(inspectionDate);
+            }
+            detail.setResult(detailInput.result());
+            detail.setComment(detailInput.comment());
+            detail.setRecordedByUser(actor);
+            detail.setRecordedAt(recordedAt);
+            savedDetails.add(detail);
+        }
+        inspectionDetailRepository.deleteAll(existingByItemId.values());
+        inspectionDetailRepository.saveAllAndFlush(savedDetails);
+
+        int nextVersion = latestVersion.getVersionNumber() + 1;
+        saveInspectionVersion(inspection, nextVersion, request.changeDescription(), actor);
+        return new UpdateInspectionDetailsResponse(
+                inspectionId, inspectionDate, nextVersion, savedDetails.size()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<IncidentResponse> getIncidents(Long inspectionId) {
+        requireInspector();
+        if (!inspectionRepository.existsById(inspectionId)) {
+            throw new ResourceNotFoundException("Revision no encontrada: " + inspectionId);
+        }
+        return incidentRepository.findByInspectionIdOrderByOccurredAtAsc(inspectionId).stream()
+                .map(InspectionMapper::toIncidentResponse)
+                .toList();
+    }
+
+    @Transactional
+    public AddIncidentResult addIncident(Long inspectionId, AddIncidentRequest request) {
+        requireInspector();
+        Inspection inspection = inspectionRepository.findByIdForUpdate(inspectionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Revision no encontrada: " + inspectionId));
+        ensureDraft(inspection);
+
+        Optional<Incident> existing = incidentRepository.findByUuid(request.uuid());
+        if (existing.isPresent()) {
+            Incident found = existing.get();
+            if (!found.getInspection().getId().equals(inspectionId)
+                    || !found.getOccurredAt().equals(
+                            LocalDateTime.ofInstant(request.occurredAt(), ZoneOffset.UTC))
+                    || !found.getDescription().equals(request.description())) {
+                throw new ConflictException(
+                        "CONFLICT", "El uuid de la novedad ya fue utilizado con datos diferentes"
+                );
+            }
+            return new AddIncidentResult(
+                    toIncidentWriteResponse(found, currentVersionNumber(inspectionId)),
+                    false
+            );
+        }
+
+        InspectionVersion latestVersion = lockLatestInspectionVersion(inspectionId);
+        ensureBaseVersion(request.baseVersion(), latestVersion.getVersionNumber());
+        User actor = getCurrentInspector();
+        LocalDateTime recordedAt = LocalDateTime.now(ZoneOffset.UTC);
+
+        Incident incident = new Incident();
+        incident.setUuid(request.uuid());
+        incident.setInspection(inspection);
+        incident.setOccurredAt(LocalDateTime.ofInstant(request.occurredAt(), ZoneOffset.UTC));
+        incident.setDescription(request.description());
+        incident.setRecordedAt(recordedAt);
+        incident.setRecordedByUser(actor);
+        Incident saved = incidentRepository.saveAndFlush(incident);
+
+        int nextVersion = latestVersion.getVersionNumber() + 1;
+        saveInspectionVersion(inspection, nextVersion, "Registro de novedad", actor);
+        return new AddIncidentResult(toIncidentWriteResponse(saved, nextVersion), true);
+    }
+
     private CurrentUser requireInspector() {
         CurrentUser currentUser = currentUserProvider.getCurrentUser();
         if (currentUser.role() != UserRole.INSPECTOR) {
@@ -338,13 +483,72 @@ public class InspectionService {
         inspectionVersionRepository.save(version);
     }
 
-    private void saveIncident(Inspection inspection, CreateIncidentRequest request) {
+    private void saveIncident(Inspection inspection, CreateIncidentRequest request, User actor) {
         Incident incident = new Incident();
         incident.setUuid(request.uuid());
         incident.setInspection(inspection);
         incident.setOccurredAt(LocalDateTime.ofInstant(request.occurredAt(), ZoneOffset.UTC));
         incident.setDescription(request.description());
+        incident.setRecordedAt(LocalDateTime.now(ZoneOffset.UTC));
+        incident.setRecordedByUser(actor);
         incidentRepository.saveAndFlush(incident);
+    }
+
+    private void saveInspectionVersion(
+            Inspection inspection,
+            Integer versionNumber,
+            String changeDescription,
+            User actor
+    ) {
+        InspectionVersion version = new InspectionVersion();
+        version.setInspection(inspection);
+        version.setVersionNumber(versionNumber);
+        version.setCreatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        version.setChangeDescription(changeDescription);
+        version.setChangedByUser(actor);
+        inspectionVersionRepository.saveAndFlush(version);
+    }
+
+    private InspectionVersion lockLatestInspectionVersion(Long inspectionId) {
+        return inspectionVersionRepository.findLatestForUpdate(inspectionId, PageRequest.of(0, 1))
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "No existe historial para la revision: " + inspectionId
+                ));
+    }
+
+    private void ensureDraft(Inspection inspection) {
+        if (inspection.getStatus() != InspectionStatus.DRAFT) {
+            throw new ConflictException("CONFLICT", "No se puede modificar una revision cerrada");
+        }
+    }
+
+    private void ensureBaseVersion(Integer baseVersion, Integer currentVersion) {
+        if (!currentVersion.equals(baseVersion)) {
+            throw new ConflictException("CONFLICT", "La revision fue modificada por otro revisor");
+        }
+    }
+
+    private User getCurrentInspector() {
+        CurrentUser currentUser = requireInspector();
+        return userRepository.findById(currentUser.id())
+                .orElseThrow(() -> new UnauthorizedException("Inspector no disponible."));
+    }
+
+    private IncidentWriteResponse toIncidentWriteResponse(Incident incident, Integer versionNumber) {
+        return new IncidentWriteResponse(
+                incident.getId(),
+                incident.getUuid(),
+                incident.getInspection().getId(),
+                incident.getOccurredAt().atOffset(ZoneOffset.UTC).toInstant(),
+                incident.getDescription(),
+                incident.getRecordedAt() == null
+                        ? null
+                        : incident.getRecordedAt().atOffset(ZoneOffset.UTC).toInstant(),
+                incident.getRecordedByUser() == null ? null : incident.getRecordedByUser().getId(),
+                versionNumber
+        );
     }
 
     private Integer currentVersionNumber(Long inspectionId) {

@@ -7,6 +7,8 @@ public record IncidentResponse(
         Long id,
         UUID uuid,
         Instant occurredAt,
-        String description
+        String description,
+        Instant recordedAt,
+        Long recordedByUserId
 ) {
 }

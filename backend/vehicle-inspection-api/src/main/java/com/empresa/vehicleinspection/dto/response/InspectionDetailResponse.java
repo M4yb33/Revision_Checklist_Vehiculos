@@ -2,6 +2,7 @@ package com.empresa.vehicleinspection.dto.response;
 
 import com.empresa.vehicleinspection.entity.InspectionResult;
 
+import java.time.Instant;
 import java.time.LocalDate;
 
 public record InspectionDetailResponse(
@@ -10,6 +11,7 @@ public record InspectionDetailResponse(
         LocalDate inspectionDate,
         InspectionResult result,
         String comment,
-        Long recordedByUserId
+        Long recordedByUserId,
+        Instant recordedAt
 ) {
 }

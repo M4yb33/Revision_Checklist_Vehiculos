@@ -13,7 +13,7 @@ Documento de referencia para la implementación en paralelo de **Persona A** y *
   - `TIMESTAMP`: ISO-8601 UTC `YYYY-MM-DDTHH:mm:ssZ` (ej. `2026-12-24T14:30:00Z`).
 - **Autenticación y roles:**
   - **Público:** únicamente `POST /api/v1/auth/login`.
-  - **Privados (endpoints 2 al 18):** requieren cabecera `Authorization: Bearer <token>` (en perfil `dev`, mientras no esté implementado JWT, se resuelve con `DevCurrentUserProvider`; sin perfil `dev`, responden `401`).
+  - **Privados (endpoints 2 al 20):** requieren cabecera `Authorization: Bearer <token>`.
   - **Política JWT:** vigencia de **12 horas** (`expiresIn: 43200`), **sin refresh token**. Si el token expira mientras el dispositivo está sin conexión, los datos locales en SQLite y la cola `sync_queue` se conservan intactos y la aplicación solicita iniciar sesión nuevamente al intentar sincronizar.
   - **Rol único actual:** `INSPECTOR`.
 - **Catálogos:** todos los endpoints de catálogos (`3` al `8` y `17`) devuelven colecciones completas **sin paginación**.
@@ -64,6 +64,8 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 7. **Novedades y auditoría:**
    - Cada creación de revisión, guardado de detalles, registro de novedad nueva o cierre genera una nueva versión en `inspection_versions` con quién (`changedByUserId`) y cuándo (`createdAt`).
    - Las novedades **no se editan ni se eliminan**.
+8. **Versiones del checklist:** una versión identifica un snapshot de ítems. Las inspecciones conservan la versión asignada al crearse; sus detalles solo aceptan ítems activos que pertenecen a ese snapshot. Resultados y novedades no generan versiones de checklist.
+9. **Administración del checklist:** los cambios de definición se publican como una nueva versión secuencial en una transacción y guardan el actor JWT, la fecha y una descripción. No se exponen operaciones de escritura mientras no exista el rol administrador acordado; el servicio interno de versionado queda preparado para esa integración futura.
 
 ---
 
@@ -89,6 +91,8 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 | 16 | `POST` | `/inspections/{id}/incidents` | Persona B | `INSPECTOR` |
 | 17 | `GET` | `/sync/catalogs` | Persona A | `INSPECTOR` |
 | 18 | `POST` | `/sync/inspections` | Persona A | `INSPECTOR` |
+| 19 | `GET` | `/checklist/versions` | Persona A | `INSPECTOR` |
+| 20 | `GET` | `/checklist/versions/{versionNumber}` | Persona A | `INSPECTOR` |
 
 ---
 
@@ -258,6 +262,8 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
   "id": 1,
   "versionNumber": 1,
   "createdAt": "2026-12-24T14:00:00Z",
+  "createdByUserId": null,
+  "changeDescription": "Carga inicial del checklist",
   "items": [
     {
       "id": 1,
@@ -271,6 +277,26 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 
 - **Validaciones:** devuelve la versión vigente de `checklist_versions` y los ítems `ACTIVE` ordenados por `itemNumber`.
 - **Errores:** `401`, `404` (si no existiera versión de checklist), `500`.
+
+---
+
+### Versionado e historial del checklist
+
+Las versiones se generan exclusivamente ante cambios reales de definición: agregar, retirar o modificar un ítem (incluyendo número, descripción o estado). No hay número de versión ingresado por el cliente. Cada versión mantiene su snapshot, descripción del cambio, instante UTC y usuario responsable. Una modificación crea una nueva definición del ítem; no actualiza la fila utilizada por versiones anteriores. Una operación sin diferencias no publica versión.
+
+El backend serializa los cambios con un bloqueo de la fila estable V1 y una restricción de unicidad en el número de versión. Las filas de versión y membresía se guardan en la misma transacción; las versiones no pueden quedar visibles a inspecciones hasta el commit. La versión base debe coincidir con la vigente al publicar; los conflictos se responden `409 CONFLICT`. Los endpoints de escritura no se publican hasta que exista el rol administrador.
+
+#### `GET /api/v1/checklist/versions` — Listar historial
+- **Auth:** `INSPECTOR`.
+- **Salida (`200 OK`):** colección de metadatos de versión y sus ítems snapshot, ordenada por `versionNumber` ascendente.
+- **Errores:** `401`, `500`.
+
+#### `GET /api/v1/checklist/versions/{versionNumber}` — Consultar snapshot
+- **Auth:** `INSPECTOR`.
+- **Validaciones:** versión positiva existente; devuelve la estructura histórica completa, incluidos ítems inactivos de esa versión.
+- **Errores:** `401`, `404`, `500`.
+
+**Migración V4:** materializa la membresía inicial del V1 actual en `checklist_version_items` y añade la descripción por versión. Si encuentra más versiones o cambios distintos de las altas iniciales que no permiten reconstruir fielmente los snapshots, Flyway aborta y exige reconciliación manual; no inventa definiciones históricas. Las filas previas de detalles/novedades pueden carecer de timestamp/actor de registro porque el esquema anterior no los almacenaba; las nuevas escrituras deben incluir ambos.
 
 ---
 
@@ -505,7 +531,8 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
       "inspectionDate": "2026-12-21",
       "result": "GOOD",
       "comment": null,
-      "recordedByUserId": 1
+      "recordedByUserId": 1,
+      "recordedAt": "2026-12-21T08:30:00Z"
     }
   ],
   "incidents": [
@@ -513,7 +540,9 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
       "id": 5,
       "uuid": "22222222-2222-2222-2222-222222222222",
       "occurredAt": "2026-12-21T08:30:00Z",
-      "description": "Vehiculo en taller durante la tarde"
+      "description": "Vehiculo en taller durante la tarde",
+      "recordedAt": "2026-12-21T08:31:00Z",
+      "recordedByUserId": 1
     }
   ]
 }
@@ -563,7 +592,7 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
   - `baseVersion` obligatorio; si no coincide con el último `versionNumber`: **`409 CONFLICT`**.
   - Cada `checklistItemId` debe pertenecer a los ítems de la versión de checklist de la revisión; sin ítems repetidos en el mismo día.
   - `result` admite `GOOD`, `BAD` o `null` (pendiente).
-  - Guarda `recordedByUserId` del usuario actual en cada detalle y registra nueva versión en `inspection_versions` (`versionNumber + 1`, usuario actual y fecha/hora actual).
+  - El request reemplaza los detalles de ese día. Guarda `recordedByUserId` y `recordedAt` del usuario actual en cada detalle, y registra nueva versión en `inspection_versions` (`versionNumber + 1`, usuario actual y fecha/hora actual), sin crear una versión de checklist.
 - **Errores:** `400`, `401`, `404`, `409`, `500`.
 
 ---
@@ -632,9 +661,10 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
   {
     "id": 5,
     "uuid": "22222222-2222-2222-2222-222222222222",
-    "inspectionId": 10,
     "occurredAt": "2026-12-21T08:30:00Z",
-    "description": "Vehiculo no disponible por mantenimiento preventivo"
+    "description": "Vehiculo no disponible por mantenimiento preventivo",
+    "recordedAt": "2026-12-21T08:35:00Z",
+    "recordedByUserId": 1
   }
 ]
 ```
@@ -665,6 +695,8 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
   "inspectionId": 10,
   "occurredAt": "2026-12-21T08:30:00Z",
   "description": "Vehiculo no disponible por mantenimiento preventivo",
+  "recordedAt": "2026-12-21T08:35:00Z",
+  "recordedByUserId": 1,
   "versionNumber": 3
 }
 ```
@@ -674,6 +706,6 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
   - `uuid` obligatorio (UUID válido). Si ya existe en la revisión: no duplica, no genera nueva versión y responde **`200 OK`** con la novedad existente; si es nueva, crea y responde **`201 Created`**.
   - `baseVersion` obligatorio para novedades nuevas; si está desactualizada: **`409 CONFLICT`**.
   - `description` obligatorio y no puede contener solo espacios; se eliminan espacios al inicio y al final y el texto resultante no puede exceder 1000 caracteres. `occurredAt` también es obligatorio.
-  - Cada novedad nueva genera una nueva entrada en `inspection_versions` (`versionNumber + 1`, usuario actual y fecha/hora).
+  - Cada novedad nueva guarda usuario y fecha/hora de registro y genera una nueva entrada en `inspection_versions` (`versionNumber + 1`), nunca una nueva versión de checklist.
   - Las novedades **no se editan ni se eliminan**.
 - **Errores:** `400`, `401`, `404`, `409`, `500`.

@@ -31,6 +31,9 @@ public class ChecklistVersion {
     @Column(name = "cre_cvr", nullable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "des_cvr", nullable = false, length = 500)
+    private String changeDescription;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "id_usr_cre_fk")
     private User createdByUser;
