@@ -3,24 +3,24 @@
 -- Repeatable and idempotent script: never assigns IDs manually or duplicates rows.
 -- ==============================================================================
 
--- 1. Test INSPECTOR users (BCrypt-hashed passwords; see README for local dev credentials)
+-- 1. Test INSPECTOR users (fictitious valid Ecuadorian cedulas + BCrypt hashes)
 INSERT INTO users (
     nid_usr, fnm_usr, mnm_usr, lnm_usr, slm_usr,
     phn_usr, eml_usr, unm_usr, pwd_usr, rol_usr, sta_usr
 ) VALUES
     (
-        '0102030405', 'Carlos', 'Andres', 'Mendoza', 'Paredes',
-        '0991112233', 'inspector1@empresa.local', 'inspector1',
+        '0100000017', 'Carlos', 'Andres', 'Mendoza', 'Paredes',
+        '0991112233', 'inspector1@empresa.local', NULL,
         '$2a$10$y81.bt7ohHQ5NVjZ8Rruve7CZsZQUiHnQIDYmU5ZIJLd8fN32OYSq',
         'INSPECTOR', 'ACTIVE'
     ),
     (
-        '0102030406', 'Maria', 'Fernanda', 'Salazar', 'Vera',
-        '0994445566', 'inspector2@empresa.local', 'inspector2',
+        '0100000025', 'Maria', 'Fernanda', 'Salazar', 'Vera',
+        '0994445566', 'inspector2@empresa.local', NULL,
         '$2a$10$0NhD/U3yY9KRvXYsTZO7qe/GZtKlDQojYuyYnu1mzMNus9tTPnxUq',
         'INSPECTOR', 'ACTIVE'
     )
-ON CONFLICT (unm_usr) DO NOTHING;
+ON CONFLICT (nid_usr) DO NOTHING;
 
 -- 2. Fictitious branches
 INSERT INTO branches (nam_bra, adr_bra)

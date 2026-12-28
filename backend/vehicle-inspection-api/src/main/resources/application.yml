@@ -29,6 +29,11 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 
+app:
+  jwt:
+    secret: ${JWT_SECRET:}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:43200}
+
 springdoc:
   api-docs:
     path: /v3/api-docs
@@ -46,10 +51,6 @@ spring:
     locations:
       - classpath:db/migration
       - classpath:db/devdata
-
-app:
-  dev-auth:
-    login: ${DEV_AUTH_LOGIN:inspector1}
 
 logging:
   level:

@@ -1,20 +1,16 @@
 package com.empresa.vehicleinspection.config;
 
-import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
-import io.swagger.v3.oas.annotations.security.SecurityScheme;
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@SecurityScheme(
-        name = "bearerAuth",
-        type = SecuritySchemeType.HTTP,
-        scheme = "bearer",
-        bearerFormat = "JWT"
-)
 public class OpenApiConfig {
+
+    public static final String BEARER_AUTH_SCHEME = "bearerAuth";
 
     @Bean
     public OpenAPI vehicleInspectionOpenAPI() {
@@ -22,6 +18,12 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Vehicle Inspection API")
                         .description("API REST para el sistema de checklist de revision de vehiculos")
-                        .version("0.0.1-SNAPSHOT"));
+                        .version("0.0.1-SNAPSHOT"))
+                .components(new Components()
+                        .addSecuritySchemes(BEARER_AUTH_SCHEME, new SecurityScheme()
+                                .name(BEARER_AUTH_SCHEME)
+                                .type(SecurityScheme.Type.HTTP)
+                                .scheme("bearer")
+                                .bearerFormat("JWT")));
     }
 }

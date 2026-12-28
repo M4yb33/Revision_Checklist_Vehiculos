@@ -5,12 +5,17 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import com.empresa.vehicleinspection.repository.UserRepository;
+import com.empresa.vehicleinspection.security.JwtTokenService;
+import com.empresa.vehicleinspection.security.SecurityErrorResponseWriter;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,12 +34,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = GlobalExceptionHandlerTest.ErrorTestController.class)
+@AutoConfigureMockMvc(addFilters = false)
 @Import({GlobalExceptionHandler.class, GlobalExceptionHandlerTest.ErrorTestController.class})
 @ActiveProfiles("test")
 class GlobalExceptionHandlerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private JwtTokenService jwtTokenService;
+
+    @MockitoBean
+    private UserRepository userRepository;
+
+    @MockitoBean
+    private SecurityErrorResponseWriter securityErrorResponseWriter;
 
     @Test
     void returns400WithFieldErrorsOnValidationFailure() throws Exception {
@@ -125,7 +140,7 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.timestamp", notNullValue()))
                 .andExpect(jsonPath("$.status").value(500))
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
-                .andExpect(jsonPath("$.message").value("Ha ocurrido un error interno inesperado."))
+                .andExpect(jsonPath("$.message").value("Ocurrió un error interno. Intenta nuevamente."))
                 .andExpect(jsonPath("$.path").value("/test-errors/500"))
                 .andExpect(jsonPath("$.fieldErrors", hasSize(0)))
                 .andExpect(content().string(not(containsString("SENSITIVE_DB_SECRET"))))

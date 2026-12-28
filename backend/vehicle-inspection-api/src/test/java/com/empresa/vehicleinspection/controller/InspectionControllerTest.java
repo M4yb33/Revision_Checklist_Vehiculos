@@ -8,10 +8,14 @@ import com.empresa.vehicleinspection.entity.InspectionStatus;
 import com.empresa.vehicleinspection.exception.ConflictException;
 import com.empresa.vehicleinspection.exception.GlobalExceptionHandler;
 import com.empresa.vehicleinspection.exception.ResourceNotFoundException;
+import com.empresa.vehicleinspection.repository.UserRepository;
+import com.empresa.vehicleinspection.security.JwtTokenService;
+import com.empresa.vehicleinspection.security.SecurityErrorResponseWriter;
 import com.empresa.vehicleinspection.service.InspectionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -34,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = InspectionController.class)
+@AutoConfigureMockMvc(addFilters = false)
 @Import(GlobalExceptionHandler.class)
 @ActiveProfiles("test")
 class InspectionControllerTest {
@@ -54,6 +59,15 @@ class InspectionControllerTest {
 
     @MockitoBean
     private InspectionService inspectionService;
+
+    @MockitoBean
+    private JwtTokenService jwtTokenService;
+
+    @MockitoBean
+    private UserRepository userRepository;
+
+    @MockitoBean
+    private SecurityErrorResponseWriter securityErrorResponseWriter;
 
     @Test
     void createReturns201WhenNewInspection() throws Exception {

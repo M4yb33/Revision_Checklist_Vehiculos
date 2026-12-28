@@ -1,0 +1,119 @@
+package com.empresa.vehicleinspection.service;
+
+import com.empresa.vehicleinspection.dto.LoginRequest;
+import com.empresa.vehicleinspection.dto.LoginResponse;
+import com.empresa.vehicleinspection.dto.UserProfileResponse;
+import com.empresa.vehicleinspection.entity.RecordStatus;
+import com.empresa.vehicleinspection.entity.User;
+import com.empresa.vehicleinspection.entity.UserRole;
+import com.empresa.vehicleinspection.exception.BadRequestException;
+import com.empresa.vehicleinspection.exception.ForbiddenException;
+import com.empresa.vehicleinspection.exception.UnauthorizedException;
+import com.empresa.vehicleinspection.repository.UserRepository;
+import com.empresa.vehicleinspection.security.CurrentUser;
+import com.empresa.vehicleinspection.security.CurrentUserProvider;
+import com.empresa.vehicleinspection.security.JwtTokenService;
+import com.empresa.vehicleinspection.util.EcuadorianIdValidator;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Handles JWT authentication and loads the authenticated inspector profile.
+ *
+ * <p>Only active accounts with the {@link UserRole#INSPECTOR} role can log in using a valid
+ * Ecuadorian ID.
+ */
+@Service
+public class AuthService {
+
+    private static final String TOKEN_TYPE = "Bearer";
+    private static final String INVALID_CEDULA_MESSAGE = "La cédula ingresada no es válida.";
+    private static final String INVALID_CREDENTIALS_MESSAGE = "Credenciales inválidas.";
+    private static final String ACCESS_DENIED_MESSAGE = "No se puede acceder con estas credenciales.";
+    private static final String INVALID_SESSION_MESSAGE = "Sesión no válida o expirada.";
+
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtTokenService jwtTokenService;
+    private final CurrentUserProvider currentUserProvider;
+
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtTokenService jwtTokenService,
+            CurrentUserProvider currentUserProvider
+    ) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtTokenService = jwtTokenService;
+        this.currentUserProvider = currentUserProvider;
+    }
+
+    /**
+     * Logs in an inspector using an Ecuadorian ID and a BCrypt password.
+     *
+     * <p>To prevent account enumeration, unregistered IDs, wrong passwords, and inactive accounts
+     * all return HTTP 401 with the same generic message.
+     *
+     * @param request login credentials sent by the client
+     * @return a 12-hour JWT token and the inspector profile
+     * @throws BadRequestException if the ID fails the Modulo 10 check
+     * @throws UnauthorizedException if the account does not exist, the password is wrong, or the account is inactive
+     * @throws ForbiddenException if the account does not have the {@link UserRole#INSPECTOR} role
+     */
+    @Transactional(readOnly = true)
+    public LoginResponse login(LoginRequest request) {
+        if (!EcuadorianIdValidator.isValid(request.identification())) {
+            throw new BadRequestException("VALIDATION_ERROR", INVALID_CEDULA_MESSAGE);
+        }
+
+        User user = userRepository.findByNationalId(request.identification())
+                .orElseThrow(() -> new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE));
+
+        // Check the password first so wrong passwords never reveal if an account exists or its role.
+        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
+        }
+
+        if (user.getStatus() != RecordStatus.ACTIVE) {
+            throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
+        }
+
+        if (user.getRole() != UserRole.INSPECTOR) {
+            throw new ForbiddenException(ACCESS_DENIED_MESSAGE);
+        }
+
+        String accessToken = jwtTokenService.generateToken(user);
+        return new LoginResponse(
+                accessToken,
+                TOKEN_TYPE,
+                jwtTokenService.getExpirationSeconds(),
+                UserProfileResponse.fromUser(user)
+        );
+    }
+
+    /**
+     * Loads the current profile of the logged-in inspector from PostgreSQL.
+     *
+     * @return up-to-date profile without sensitive fields
+     * @throws UnauthorizedException if the session is invalid, or the account was deleted or deactivated
+     * @throws ForbiddenException if the account no longer has the {@link UserRole#INSPECTOR} role
+     */
+    @Transactional(readOnly = true)
+    public UserProfileResponse getAuthenticatedProfile() {
+        CurrentUser currentUser = currentUserProvider.getCurrentUser();
+        User user = userRepository.findById(currentUser.id())
+                .orElseThrow(() -> new UnauthorizedException(INVALID_SESSION_MESSAGE));
+
+        if (user.getStatus() != RecordStatus.ACTIVE) {
+            throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+        }
+
+        if (user.getRole() != UserRole.INSPECTOR) {
+            throw new ForbiddenException(ACCESS_DENIED_MESSAGE);
+        }
+
+        return UserProfileResponse.fromUser(user);
+    }
+}
