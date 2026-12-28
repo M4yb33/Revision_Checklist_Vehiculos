@@ -22,7 +22,9 @@ class AuthProvider extends ChangeNotifier {
     required AuthRepository repository,
     bool strictSession = false,
   })  : _repository = repository,
-        _strictSession = strictSession;
+        _strictSession = strictSession,
+        _status =
+            strictSession ? AuthStatus.unauthenticated : AuthStatus.initial;
 
   static const String _sessionExpiredMessage = 'Sesión no válida o expirada.';
   static const String _passwordChangeRequiredMessage =
@@ -35,7 +37,7 @@ class AuthProvider extends ChangeNotifier {
   final AuthRepository _repository;
   final bool _strictSession;
 
-  AuthStatus _status = AuthStatus.initial;
+  AuthStatus _status;
   InspectorProfile? _profile;
   AuthSession? _session;
   String? _errorMessage;
@@ -49,8 +51,9 @@ class AuthProvider extends ChangeNotifier {
   bool get isBusy => _isBusy;
 
   bool get isAuthenticated =>
-      _status == AuthStatus.authenticated ||
-      _status == AuthStatus.offlineLimited;
+      (_status == AuthStatus.authenticated ||
+          _status == AuthStatus.offlineLimited) &&
+      _profile != null;
   bool get isOffline => _status == AuthStatus.offlineLimited;
   bool get requiresPasswordChange =>
       _status == AuthStatus.passwordChangeRequired;

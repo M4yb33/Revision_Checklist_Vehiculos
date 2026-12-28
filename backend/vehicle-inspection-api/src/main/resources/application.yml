@@ -38,8 +38,10 @@ app:
 
 springdoc:
   api-docs:
+    enabled: false
     path: /v3/api-docs
   swagger-ui:
+    enabled: false
     path: /swagger-ui.html
     operations-sorter: method
 
@@ -59,6 +61,12 @@ app:
     allowed-origins:
       - http://localhost:5000
       - http://127.0.0.1:5000
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
 
 logging:
   level:

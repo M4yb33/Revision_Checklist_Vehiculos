@@ -1,12 +1,12 @@
 package com.empresa.vehicleinspection.dto;
 
+import com.empresa.vehicleinspection.validation.ContactPhoneValidator;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.util.ArrayList;
@@ -28,12 +28,8 @@ public class UpdateProfileRequest {
     @Size(max = 120, message = "El correo electrónico no puede superar 120 caracteres.")
     private String email;
 
-    @Schema(description = "Número telefónico de contacto (opcional)", example = "0991234567", nullable = true)
+    @Schema(description = "Número telefónico de contacto (opcional: 09XXXXXXXX, +5939XXXXXXXX o E.164)", example = "0991234567", nullable = true)
     @Size(max = 20, message = "El número telefónico no puede superar 20 caracteres.")
-    @Pattern(
-            regexp = "^$|^[0-9+()\\-\\s]{7,20}$",
-            message = "Ingresa un número telefónico válido."
-    )
     private String phone;
 
     @JsonIgnore
@@ -82,5 +78,12 @@ public class UpdateProfileRequest {
     @AssertTrue(message = "Solo se permite modificar el correo electrónico y el teléfono.")
     public boolean isOnlyAllowedFields() {
         return disallowedFields.isEmpty();
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "Ingresa un número telefónico válido (09XXXXXXXX, +5939XXXXXXXX o formato internacional E.164).")
+    public boolean isValidPhoneFormat() {
+        return ContactPhoneValidator.isValidOptional(phone);
     }
 }

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -20,8 +18,11 @@ void main() {
   runApp(const VehicleInspectionApp());
 }
 
-/// Builds the default production [AuthProvider] with strict in-memory session
-/// storage (JWT and profile kept exclusively in RAM, never persisted to disk).
+/// Builds the default production [AuthProvider] with in-memory session storage.
+///
+/// Every new process launch starts unauthenticated (no persisted JWT or
+/// passwords on disk), while an active session remains alive across background
+/// transitions until the 12-hour JWT expires (HTTP 401) or the user logs out.
 AuthProvider createDefaultAuthProvider({TokenStorage? tokenStorage}) {
   AuthProvider? authProvider;
   final storage = tokenStorage ?? MemoryTokenStorage();
@@ -48,21 +49,17 @@ class VehicleInspectionApp extends StatefulWidget {
     this.pendingSyncCounter,
     this.syncConnectionProvider,
     this.initialRoute = AppRoutes.splash,
-    this.sessionTimeout = const Duration(minutes: 5),
     this.connectivityProbeInterval = const Duration(seconds: 5),
-    this.clock,
   });
 
   final AuthProvider? authProvider;
   final PendingSyncCounter? pendingSyncCounter;
   final SyncConnectionProvider? syncConnectionProvider;
   final String initialRoute;
-  final Duration sessionTimeout;
 
   /// Interval for lightweight backend reachability probes while authenticated.
   /// Pass `null` in tests that do not need periodic background polling.
   final Duration? connectivityProbeInterval;
-  final DateTime Function()? clock;
 
   @override
   State<VehicleInspectionApp> createState() => _VehicleInspectionAppState();
@@ -78,11 +75,7 @@ class _VehicleInspectionAppState extends State<VehicleInspectionApp>
   late final SyncConnectionProvider _syncConnectionProvider;
   late final bool _ownsSyncProvider;
 
-  DateTime? _backgroundedAt;
-  Timer? _inactivityTimer;
   bool _hadActiveSession = false;
-
-  DateTime _now() => widget.clock?.call() ?? DateTime.now();
 
   bool get _hasActiveSession =>
       _authProvider.status == AuthStatus.authenticated ||
@@ -104,7 +97,7 @@ class _VehicleInspectionAppState extends State<VehicleInspectionApp>
     _hadActiveSession = _hasActiveSession;
     _authProvider.addListener(_handleAuthStateChanged);
     if (_hasActiveSession) {
-      _startSessionWatchers();
+      _startConnectivityMonitoring();
     }
   }
 
@@ -112,7 +105,7 @@ class _VehicleInspectionAppState extends State<VehicleInspectionApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _authProvider.removeListener(_handleAuthStateChanged);
-    _stopSessionWatchers();
+    _syncConnectionProvider.stopMonitoring();
     if (_ownsAuthProvider) {
       _authProvider.dispose();
     }
@@ -125,11 +118,9 @@ class _VehicleInspectionAppState extends State<VehicleInspectionApp>
   void _handleAuthStateChanged() {
     final isActive = _hasActiveSession;
     if (isActive && !_hadActiveSession) {
-      _backgroundedAt = null;
-      _startSessionWatchers();
+      _startConnectivityMonitoring();
     } else if (!isActive && _hadActiveSession) {
-      _backgroundedAt = null;
-      _stopSessionWatchers();
+      _syncConnectionProvider.stopMonitoring();
       if (_authProvider.status == AuthStatus.unauthenticated) {
         _redirectToLogin();
       }
@@ -137,8 +128,7 @@ class _VehicleInspectionAppState extends State<VehicleInspectionApp>
     _hadActiveSession = isActive;
   }
 
-  void _startSessionWatchers() {
-    _resetInactivityTimer();
+  void _startConnectivityMonitoring() {
     final interval = widget.connectivityProbeInterval;
     if (interval != null && _authProvider.isAuthenticated) {
       _syncConnectionProvider.startMonitoring(
@@ -148,49 +138,16 @@ class _VehicleInspectionAppState extends State<VehicleInspectionApp>
     }
   }
 
-  void _stopSessionWatchers() {
-    _inactivityTimer?.cancel();
-    _inactivityTimer = null;
-    _syncConnectionProvider.stopMonitoring();
-  }
-
-  void _resetInactivityTimer() {
-    _inactivityTimer?.cancel();
-    if (!_hasActiveSession) {
-      return;
-    }
-    _inactivityTimer = Timer(widget.sessionTimeout, _handleSessionTimeout);
-  }
-
-  void _handleSessionTimeout() {
-    if (!_hasActiveSession) {
-      return;
-    }
-    _stopSessionWatchers();
-    _authProvider.invalidateOnBackground();
-    _redirectToLogin();
-  }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Never log out on AppLifecycleState.inactive (e.g. system dialogs,
-    // permission prompts, notification shade, or autofill overlays).
+    // Session stays alive across background/inactive transitions while the
+    // 12-hour JWT remains valid. Only pause/resume background network probes.
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      if (_hasActiveSession) {
-        _backgroundedAt ??= _now();
-        _stopSessionWatchers();
-      }
+      _syncConnectionProvider.stopMonitoring();
     } else if (state == AppLifecycleState.resumed) {
-      final backgroundedAt = _backgroundedAt;
-      _backgroundedAt = null;
       if (_hasActiveSession) {
-        if (backgroundedAt != null &&
-            _now().difference(backgroundedAt) >= widget.sessionTimeout) {
-          _handleSessionTimeout();
-        } else {
-          _startSessionWatchers();
-        }
+        _startConnectivityMonitoring();
       }
     }
   }
@@ -213,32 +170,36 @@ class _VehicleInspectionAppState extends State<VehicleInspectionApp>
           value: _syncConnectionProvider,
         ),
       ],
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _resetInactivityTimer(),
-        onPointerSignal: (_) => _resetInactivityTimer(),
-        child: MaterialApp(
-          navigatorKey: _navigatorKey,
-          title: 'Revisión de Vehículos',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light,
-          initialRoute: widget.initialRoute,
-          onGenerateInitialRoutes: (routeName) => [
-            AppRoutes.onGenerateRoute(RouteSettings(name: routeName)),
-          ],
-          onGenerateRoute: AppRoutes.onGenerateRoute,
-          builder: (context, child) {
-            return Column(
-              children: [
-                GlobalStatusBar(
-                  onTapSync: () =>
-                      _navigatorKey.currentState?.pushNamed(AppRoutes.sync),
-                ),
-                Expanded(child: child ?? const SizedBox.shrink()),
-              ],
-            );
-          },
-        ),
+      child: MaterialApp(
+        navigatorKey: _navigatorKey,
+        title: 'Revisión de Vehículos',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        initialRoute: widget.initialRoute,
+        onGenerateInitialRoutes: (routeName) {
+          // On cold start or browser reload (e.g. #/home, #/profile, #/inspections),
+          // never allow a protected route to mount without an active in-memory session.
+          final targetRoute = (!AppRoutes.isPublicRoute(routeName) &&
+                  !_authProvider.isAuthenticated &&
+                  !_authProvider.requiresPasswordChange)
+              ? AppRoutes.login
+              : routeName;
+          return [
+            AppRoutes.onGenerateRoute(RouteSettings(name: targetRoute)),
+          ];
+        },
+        onGenerateRoute: AppRoutes.onGenerateRoute,
+        builder: (context, child) {
+          return Column(
+            children: [
+              GlobalStatusBar(
+                onTapSync: () =>
+                    _navigatorKey.currentState?.pushNamed(AppRoutes.sync),
+              ),
+              Expanded(child: child ?? const SizedBox.shrink()),
+            ],
+          );
+        },
       ),
     );
   }

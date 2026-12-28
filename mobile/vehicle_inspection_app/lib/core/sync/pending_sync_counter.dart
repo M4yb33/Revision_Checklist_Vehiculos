@@ -35,15 +35,18 @@ class PendingSyncCounter {
     AppDatabase? appDatabase,
     PendingSyncCountLoader? loader,
     LocalInspectionCountLoader? inspectionsLoader,
+    LocalInspectionCountLoader? draftInspectionsLoader,
     RecentInspectionsLoader? recentInspectionsLoader,
   })  : _appDatabase = appDatabase,
         _loader = loader,
         _inspectionsLoader = inspectionsLoader,
+        _draftInspectionsLoader = draftInspectionsLoader,
         _recentInspectionsLoader = recentInspectionsLoader;
 
   final AppDatabase? _appDatabase;
   final PendingSyncCountLoader? _loader;
   final LocalInspectionCountLoader? _inspectionsLoader;
+  final LocalInspectionCountLoader? _draftInspectionsLoader;
   final RecentInspectionsLoader? _recentInspectionsLoader;
 
   Future<int> countPending() async {
@@ -73,6 +76,31 @@ class PendingSyncCounter {
       final db = await (_appDatabase ?? AppDatabase()).database;
       final rows = await db.rawQuery(
         'SELECT COUNT(*) AS total FROM ${DbTables.inspections}',
+      );
+      return (rows.first['total'] as num?)?.toInt() ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Counts local inspections currently in `DRAFT` ("en curso") state.
+  Future<int> countDraftInspections() async {
+    if (_draftInspectionsLoader != null) {
+      return _draftInspectionsLoader();
+    }
+    if (_recentInspectionsLoader != null) {
+      final recent = await _recentInspectionsLoader(50);
+      return recent
+          .where((item) => item.status.toUpperCase() == 'DRAFT')
+          .length;
+    }
+    if (_loader != null && _appDatabase == null) {
+      return 0;
+    }
+    try {
+      final db = await (_appDatabase ?? AppDatabase()).database;
+      final rows = await db.rawQuery(
+        "SELECT COUNT(*) AS total FROM ${DbTables.inspections} WHERE UPPER(sta_ins) = 'DRAFT'",
       );
       return (rows.first['total'] as num?)?.toInt() ?? 0;
     } catch (_) {

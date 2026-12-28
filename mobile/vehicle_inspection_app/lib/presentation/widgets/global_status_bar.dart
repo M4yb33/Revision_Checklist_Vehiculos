@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/app_theme.dart';
@@ -38,19 +39,19 @@ class GlobalStatusBar extends StatelessWidget {
     final (IconData icon, String label, Color bg, Color fg) =
         switch (effectiveStatus) {
       ConnectionSyncStatus.connected => (
-          Icons.cloud_upload_outlined,
+          LucideIcons.cloudUpload,
           'Sincronización pendiente ($pendingCount)',
-          const Color(0xFFEAF4FA),
+          AppColors.infoBg,
           AppColors.primaryDeep,
         ),
       ConnectionSyncStatus.reconnected => (
-          Icons.check_circle_outline,
+          LucideIcons.circleCheck,
           'Conexión restablecida',
           AppColors.onlineBg,
           AppColors.online,
         ),
       ConnectionSyncStatus.offline => (
-          Icons.wifi_off,
+          LucideIcons.wifiOff,
           pendingCount > 0
               ? 'Sin conexión · $pendingCount pendiente${pendingCount == 1 ? '' : 's'}'
               : 'Sin conexión',
@@ -58,19 +59,19 @@ class GlobalStatusBar extends StatelessWidget {
           AppColors.offline,
         ),
       ConnectionSyncStatus.pendingSync => (
-          Icons.cloud_upload_outlined,
+          LucideIcons.cloudUpload,
           'Sincronización pendiente ($pendingCount)',
-          const Color(0xFFEAF4FA),
+          AppColors.infoBg,
           AppColors.primaryDeep,
         ),
       ConnectionSyncStatus.syncing => (
-          Icons.sync,
+          LucideIcons.refreshCw,
           'Sincronizando…',
-          const Color(0xFFEAF4FA),
+          AppColors.infoBg,
           AppColors.secondaryBlue,
         ),
       ConnectionSyncStatus.syncError => (
-          Icons.error_outline,
+          LucideIcons.circleAlert,
           syncProvider.lastError ?? 'Error de sincronización',
           AppColors.dangerBg,
           AppColors.danger,
@@ -88,7 +89,7 @@ class GlobalStatusBar extends StatelessWidget {
               : onTapSync,
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(color: fg.withValues(alpha: 0.2)),
@@ -118,6 +119,7 @@ class GlobalStatusBar extends StatelessWidget {
                       color: fg,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
+                      letterSpacing: 0.15,
                     ),
                   ),
                 ),

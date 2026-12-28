@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/routes/app_routes.dart';
@@ -6,14 +7,18 @@ import '../../app/theme/app_theme.dart';
 import '../../core/sync/pending_sync_counter.dart';
 import '../providers/auth_provider.dart';
 import '../providers/sync_connection_provider.dart';
-import '../widgets/emapa_logo_badge.dart';
+import '../widgets/app_section_header.dart';
+import '../widgets/logout_confirmation.dart';
 import 'profile_screen.dart';
 
-/// Institutional mobile dashboard shell with three internal bottom-navigation
-/// destinations (`Inicio`, `Revisiones`, `Perfil`) and an elevated `+` action
-/// to start a new weekly vehicle inspection.
+/// Institutional mobile dashboard shell with three bottom-navigation tabs
+/// (`Inicio`, `Revisiones`, `Perfil`), a single shared [AppSectionHeader] with
+/// global logout across all tabs, uniform Lucide iconography, and primary
+/// `Nueva revisión` CTA.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.clock});
+
+  final DateTime Function()? clock;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -23,12 +28,38 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   static const int _maxRecentInspections = 3;
 
+  static const List<String> _weekdaysEs = [
+    'Lunes',
+    'Martes',
+    'Miércoles',
+    'Jueves',
+    'Viernes',
+    'Sábado',
+    'Domingo',
+  ];
+
+  static const List<String> _monthsEs = [
+    'enero',
+    'febrero',
+    'marzo',
+    'abril',
+    'mayo',
+    'junio',
+    'julio',
+    'agosto',
+    'septiembre',
+    'octubre',
+    'noviembre',
+    'diciembre',
+  ];
+
   late final AnimationController _entranceController;
   late final Animation<double> _contentOpacity;
   late final Animation<Offset> _contentSlide;
 
   int _selectedIndex = 0;
   int _pendingSyncCount = 0;
+  int _draftInspectionsCount = 0;
   int _localInspectionsCount = 0;
   List<LocalInspectionSummary> _recentInspections = const [];
   bool _entranceStarted = false;
@@ -39,14 +70,14 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     _entranceController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 280),
+      duration: const Duration(milliseconds: 240),
     );
     _contentOpacity = CurvedAnimation(
       parent: _entranceController,
       curve: Curves.easeOut,
     );
     _contentSlide = Tween<Offset>(
-      begin: const Offset(0, 0.03),
+      begin: const Offset(0, 0.025),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
@@ -77,10 +108,18 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
+  String _formattedCurrentDate() {
+    final now = widget.clock?.call() ?? DateTime.now();
+    final weekday = _weekdaysEs[now.weekday - 1];
+    final month = _monthsEs[now.month - 1];
+    return '$weekday, ${now.day} de $month de ${now.year}';
+  }
+
   Future<void> _loadDashboardData() async {
     final counter = context.read<PendingSyncCounter>();
     final syncProvider = context.read<SyncConnectionProvider>();
     final pending = await counter.countPending();
+    final drafts = await counter.countDraftInspections();
     final inspectionsCount = await counter.countLocalInspections();
     final recent = await counter.loadRecentInspections(
       limit: _maxRecentInspections,
@@ -91,6 +130,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     setState(() {
       _pendingSyncCount = pending;
+      _draftInspectionsCount = drafts;
       _localInspectionsCount = inspectionsCount;
       _recentInspections = recent;
     });
@@ -104,7 +144,7 @@ class _HomeScreenState extends State<HomeScreen>
     String? targetRoute;
     if (authProvider.requiresPasswordChange) {
       targetRoute = AppRoutes.changePassword;
-    } else if (authProvider.status == AuthStatus.unauthenticated) {
+    } else if (!authProvider.isAuthenticated) {
       targetRoute = AppRoutes.login;
     }
 
@@ -118,7 +158,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pushReplacementNamed(route);
+      Navigator.of(context).pushNamedAndRemoveUntil(route, (_) => false);
     });
   }
 
@@ -134,19 +174,40 @@ class _HomeScreenState extends State<HomeScreen>
     final authProvider = context.watch<AuthProvider>();
     _guardAccess(authProvider);
 
+    final profile = authProvider.profile;
     if (authProvider.requiresPasswordChange ||
-        authProvider.status == AuthStatus.unauthenticated) {
+        !authProvider.isAuthenticated ||
+        profile == null) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),
       );
     }
 
-    final profile = authProvider.profile;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final greetingName =
-        profile != null && profile.firstName.trim().isNotEmpty
-            ? profile.firstName.trim()
-            : 'Revisor';
+    final greetingName = profile.firstName.trim();
+
+    final Widget header = switch (_selectedIndex) {
+      0 => AppSectionHeader(
+          title: 'Hola, $greetingName',
+          subtitle: _formattedCurrentDate(),
+          subtitleKey: const Key('home_current_date'),
+          showCircularLogo: true,
+          logoKey: const Key('home_header_logo'),
+          onLogout: () => confirmAndLogout(context),
+        ),
+      1 => AppSectionHeader(
+          title: 'Revisiones',
+          titleIcon: LucideIcons.clipboardList,
+          showCircularLogo: true,
+          onLogout: () => confirmAndLogout(context),
+        ),
+      _ => AppSectionHeader(
+          title: 'Perfil',
+          titleIcon: LucideIcons.user,
+          showCircularLogo: false,
+          onLogout: () => confirmAndLogout(context),
+        ),
+    };
 
     final Widget activeTab = switch (_selectedIndex) {
       0 => KeyedSubtree(
@@ -156,16 +217,15 @@ class _HomeScreenState extends State<HomeScreen>
             child: SlideTransition(
               position: _contentSlide,
               child: _DashboardTab(
-                greetingName: greetingName,
                 pendingSyncCount: _pendingSyncCount,
+                draftInspectionsCount: _draftInspectionsCount,
                 recentInspections: _recentInspections,
                 reduceMotion: reduceMotion,
-                onLogout: () => confirmAndLogout(context),
+                onCreateInspection: () =>
+                    _openRoute(AppRoutes.createInspection),
                 onOpenSync: () => _openRoute(AppRoutes.sync),
                 onOpenInspectionsTab: () => setState(() => _selectedIndex = 1),
                 onOpenMyInspections: () => _openRoute(AppRoutes.myInspections),
-                onOpenChecklist: () => _openRoute(AppRoutes.checklist),
-                onOpenIncidents: () => _openRoute(AppRoutes.incidents),
               ),
             ),
           ),
@@ -182,10 +242,7 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       _ => const KeyedSubtree(
           key: ValueKey<int>(2),
-          child: SafeArea(
-            top: false,
-            child: ProfileContent(),
-          ),
+          child: ProfileContent(),
         ),
     };
 
@@ -198,85 +255,91 @@ class _HomeScreenState extends State<HomeScreen>
       },
       child: Scaffold(
         backgroundColor: AppColors.canvas,
-        appBar: _selectedIndex == 0
-            ? null
-            : AppBar(
-                title: Text(
-                  _selectedIndex == 1 ? 'Revisiones' : 'Perfil del revisor',
-                ),
-                automaticallyImplyLeading: false,
-                actions: [
-                  IconButton(
-                    tooltip: 'Cerrar sesión',
-                    onPressed: () => confirmAndLogout(context),
-                    icon: const Icon(Icons.logout),
-                  ),
-                ],
+        body: Column(
+          children: [
+            header,
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeIn,
+                transitionBuilder: (child, animation) {
+                  if (reduceMotion) {
+                    return child;
+                  }
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.015),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  );
+                },
+                child: activeTab,
               ),
-        body: AnimatedSwitcher(
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 200),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeIn,
-          transitionBuilder: (child, animation) {
-            if (reduceMotion) {
-              return child;
-            }
-            return FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.015),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
-            );
-          },
-          child: activeTab,
-        ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-        floatingActionButton: _selectedIndex == 2
-            ? null
-            : Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: FloatingActionButton(
-                  key: const Key('home_create_inspection_fab'),
-                  tooltip: 'Nueva revisión',
-                  backgroundColor: AppColors.primaryDeep,
-                  foregroundColor: Colors.white,
-                  elevation: 3,
-                  onPressed: () => _openRoute(AppRoutes.createInspection),
-                  child: const Icon(Icons.add),
-                ),
-              ),
-        bottomNavigationBar: NavigationBar(
-          key: const Key('home_bottom_nav'),
-          selectedIndex: _selectedIndex,
-          backgroundColor: AppColors.surface,
-          indicatorColor: AppColors.waterAccent.withValues(alpha: 0.18),
-          surfaceTintColor: Colors.transparent,
-          onDestinationSelected: (index) =>
-              setState(() => _selectedIndex = index),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home, color: AppColors.primaryDeep),
-              label: 'Inicio',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.assignment_outlined),
-              selectedIcon:
-                  Icon(Icons.assignment, color: AppColors.primaryDeep),
-              label: 'Revisiones',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.person_outline),
-              selectedIcon: Icon(Icons.person, color: AppColors.primaryDeep),
-              label: 'Perfil',
             ),
           ],
+        ),
+        bottomNavigationBar: Container(
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: NavigationBar(
+            key: const Key('home_bottom_nav'),
+            selectedIndex: _selectedIndex,
+            backgroundColor: AppColors.surface,
+            indicatorColor: AppColors.waterAccent.withValues(alpha: 0.14),
+            surfaceTintColor: Colors.transparent,
+            onDestinationSelected: (index) =>
+                setState(() => _selectedIndex = index),
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(
+                  LucideIcons.house,
+                  size: 22,
+                  color: AppColors.textSecondary,
+                ),
+                selectedIcon: Icon(
+                  LucideIcons.house,
+                  size: 22,
+                  color: AppColors.primaryDeep,
+                ),
+                label: 'Inicio',
+              ),
+              NavigationDestination(
+                icon: Icon(
+                  LucideIcons.clipboardList,
+                  size: 22,
+                  color: AppColors.textSecondary,
+                ),
+                selectedIcon: Icon(
+                  LucideIcons.clipboardList,
+                  size: 22,
+                  color: AppColors.primaryDeep,
+                ),
+                label: 'Revisiones',
+              ),
+              NavigationDestination(
+                icon: Icon(
+                  LucideIcons.user,
+                  size: 22,
+                  color: AppColors.textSecondary,
+                ),
+                selectedIcon: Icon(
+                  LucideIcons.user,
+                  size: 22,
+                  color: AppColors.primaryDeep,
+                ),
+                label: 'Perfil',
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -285,192 +348,137 @@ class _HomeScreenState extends State<HomeScreen>
 
 class _DashboardTab extends StatelessWidget {
   const _DashboardTab({
-    required this.greetingName,
     required this.pendingSyncCount,
+    required this.draftInspectionsCount,
     required this.recentInspections,
     required this.reduceMotion,
-    required this.onLogout,
+    required this.onCreateInspection,
     required this.onOpenSync,
     required this.onOpenInspectionsTab,
     required this.onOpenMyInspections,
-    required this.onOpenChecklist,
-    required this.onOpenIncidents,
   });
 
-  final String greetingName;
   final int pendingSyncCount;
+  final int draftInspectionsCount;
   final List<LocalInspectionSummary> recentInspections;
   final bool reduceMotion;
-  final VoidCallback onLogout;
+  final VoidCallback onCreateInspection;
   final VoidCallback onOpenSync;
   final VoidCallback onOpenInspectionsTab;
   final VoidCallback onOpenMyInspections;
-  final VoidCallback onOpenChecklist;
-  final VoidCallback onOpenIncidents;
 
   @override
   Widget build(BuildContext context) {
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Container(
-            color: AppColors.headerDark,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 20),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      const EmapaLogoBadge(
-                        key: Key('home_header_logo'),
-                        height: 36,
+    return Align(
+      alignment: Alignment.topCenter,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Focal primary action: purposeful hierarchy & Fitts's Law proportions
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Control semanal de vehículos',
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.1,
                       ),
-                      const SizedBox(width: 14),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Abre una nueva hoja semanal para registrar el estado de la unidad.',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13.5,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton.icon(
+                        key: const Key('home_create_inspection_button'),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(192, 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 12,
+                          ),
+                        ),
+                        onPressed: onCreateInspection,
+                        icon: const Icon(LucideIcons.clipboardPlus, size: 20),
+                        label: const Text('Nueva revisión'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                key: const Key('home_summary_strip'),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: IntrinsicHeight(
+                  child: Row(
+                    children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Hola, $greetingName',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: -0.2,
-                                height: 1.2,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            const Text(
-                              'Gestión de revisiones vehiculares',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Color(0xFFCBD5E1),
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
+                        child: _SummaryMetricCell(
+                          key: const Key('home_draft_metric'),
+                          icon: LucideIcons.clipboardClock,
+                          count: draftInspectionsCount,
+                          label: 'En curso',
+                          onTap: onOpenInspectionsTab,
                         ),
                       ),
-                      IconButton(
-                        key: const Key('home_header_logout_button'),
-                        tooltip: 'Cerrar sesión',
-                        onPressed: onLogout,
-                        color: Colors.white,
-                        icon: const Icon(Icons.logout),
+                      const VerticalDivider(
+                        width: 1,
+                        thickness: 1,
+                        color: AppColors.border,
+                      ),
+                      Expanded(
+                        child: _SummaryMetricCell(
+                          key: const Key('home_pending_metric'),
+                          icon: LucideIcons.refreshCw,
+                          count: pendingSyncCount,
+                          label: 'Pendientes de envío',
+                          onTap: onOpenSync,
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 112),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Revisiones recientes',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: AppColors.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.1,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          key: const Key('home_view_all_inspections_button'),
-                          onPressed: onOpenInspectionsTab,
-                          child: const Text('Ver todas'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    AnimatedSwitcher(
-                      duration: reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 220),
-                      child: recentInspections.isEmpty
-                          ? Container(
-                              key: const Key('home_empty_inspections_state'),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                                vertical: 24,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: AppColors.border),
-                              ),
-                              child: const Column(
-                                children: [
-                                  Icon(
-                                    Icons.assignment_outlined,
-                                    size: 30,
-                                    color: AppColors.secondaryBlue,
-                                  ),
-                                  SizedBox(height: 10),
-                                  Text(
-                                    'Sin revisiones registradas',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: AppColors.textPrimary,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  SizedBox(height: 4),
-                                  Text(
-                                    'Pulsa el botón + para iniciar una nueva hoja semanal.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontSize: 13,
-                                      height: 1.4,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : Column(
-                              key: const Key('home_recent_inspections_list'),
-                              children: [
-                                const Divider(),
-                                for (var i = 0;
-                                    i < recentInspections.length;
-                                    i++) ...[
-                                  _RecentInspectionRow(
-                                    item: recentInspections[i],
-                                    onTap: onOpenMyInspections,
-                                  ),
-                                  if (i < recentInspections.length - 1)
-                                    const Divider(indent: 52)
-                                  else
-                                    const Divider(),
-                                ],
-                              ],
-                            ),
-                    ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Accesos rápidos',
+              const SizedBox(height: 24),
+              Row(
+                children: [
+                  const Icon(
+                    LucideIcons.clipboardList,
+                    size: 20,
+                    color: AppColors.primaryDeep,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Revisiones recientes',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 16,
@@ -478,38 +486,143 @@ class _DashboardTab extends StatelessWidget {
                         letterSpacing: -0.1,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    const Divider(),
-                    _QuickActionRow(
-                      icon: Icons.fact_check_outlined,
-                      title: 'Checklist del día',
-                      subtitle: 'Registrar resultados diarios de inspección',
-                      onTap: onOpenChecklist,
+                  ),
+                  TextButton(
+                    key: const Key('home_view_all_inspections_button'),
+                    onPressed: onOpenInspectionsTab,
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.secondaryBlue,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
-                    const Divider(indent: 52),
-                    _QuickActionRow(
-                      icon: Icons.report_problem_outlined,
-                      title: 'Novedades',
-                      subtitle: 'Registrar o consultar novedades del vehículo',
-                      onTap: onOpenIncidents,
-                    ),
-                    const Divider(indent: 52),
-                    _QuickActionRow(
-                      icon: Icons.sync,
-                      title: 'Sincronización',
-                      subtitle: pendingSyncCount == 0
-                          ? 'Consultar estado de catálogos y envíos'
-                          : '$pendingSyncCount ${pendingSyncCount == 1 ? 'operación pendiente' : 'operaciones pendientes'} de envío',
-                      onTap: onOpenSync,
-                    ),
-                    const Divider(),
-                  ],
-                ),
+                    child: const Text('Ver todas'),
+                  ),
+                ],
               ),
-            ),
+              const SizedBox(height: 4),
+              AnimatedSwitcher(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                child: recentInspections.isEmpty
+                    ? Container(
+                        key: const Key('home_empty_inspections_state'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 24,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: const Column(
+                          children: [
+                            Icon(
+                              LucideIcons.clipboardList,
+                              size: 24,
+                              color: AppColors.textSecondary,
+                            ),
+                            SizedBox(height: 10),
+                            Text(
+                              'Sin revisiones registradas',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Usa «Nueva revisión» para iniciar una hoja semanal.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 13,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Column(
+                        key: const Key('home_recent_inspections_list'),
+                        children: [
+                          const Divider(),
+                          for (var i = 0; i < recentInspections.length; i++) ...[
+                            _RecentInspectionRow(
+                              item: recentInspections[i],
+                              onTap: onOpenMyInspections,
+                            ),
+                            if (i < recentInspections.length - 1)
+                              const Divider(indent: 34)
+                            else
+                              const Divider(),
+                          ],
+                        ],
+                      ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _SummaryMetricCell extends StatelessWidget {
+  const _SummaryMetricCell({
+    super.key,
+    required this.icon,
+    required this.count,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final int count;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: AppColors.primaryDeep),
+                const SizedBox(width: 8),
+                Text(
+                  '$count',
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -525,7 +638,7 @@ class _RecentInspectionRow extends StatelessWidget {
 
   String _statusLabel(String status) {
     return switch (status.toUpperCase()) {
-      'DRAFT' => 'Borrador',
+      'DRAFT' => 'En curso',
       'COMPLETED' => 'Finalizada',
       'NOT_PERFORMED' => 'No realizada',
       _ => status,
@@ -543,13 +656,13 @@ class _RecentInspectionRow extends StatelessWidget {
       splashColor: AppColors.waterAccent.withValues(alpha: 0.10),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 12),
         child: Row(
           children: [
             const Icon(
-              Icons.directions_car_outlined,
-              color: AppColors.secondaryBlue,
-              size: 22,
+              LucideIcons.truck,
+              color: AppColors.textSecondary,
+              size: 20,
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -576,7 +689,7 @@ class _RecentInspectionRow extends StatelessWidget {
               ),
             ),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(999),
@@ -586,10 +699,16 @@ class _RecentInspectionRow extends StatelessWidget {
                 _statusLabel(item.status),
                 style: const TextStyle(
                   color: AppColors.textSecondary,
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w500,
                 ),
               ),
+            ),
+            const SizedBox(width: 6),
+            const Icon(
+              LucideIcons.chevronRight,
+              size: 18,
+              color: AppColors.textSecondary,
             ),
           ],
         ),
@@ -598,8 +717,8 @@ class _RecentInspectionRow extends StatelessWidget {
   }
 }
 
-class _QuickActionRow extends StatelessWidget {
-  const _QuickActionRow({
+class _ModuleActionRow extends StatelessWidget {
+  const _ModuleActionRow({
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -614,13 +733,14 @@ class _QuickActionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
       splashColor: AppColors.waterAccent.withValues(alpha: 0.10),
-      leading: Icon(icon, color: AppColors.secondaryBlue),
+      leading: Icon(icon, size: 20, color: AppColors.primaryDeep),
       title: Text(
         title,
         style: const TextStyle(
           color: AppColors.textPrimary,
+          fontSize: 15,
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -632,7 +752,8 @@ class _QuickActionRow extends StatelessWidget {
         ),
       ),
       trailing: const Icon(
-        Icons.chevron_right,
+        LucideIcons.chevronRight,
+        size: 18,
         color: AppColors.textSecondary,
       ),
       onTap: onTap,
@@ -657,56 +778,53 @@ class _InspectionsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 112),
-            children: [
-              Text(
-                localInspectionsCount == 0
-                    ? 'Aún no hay revisiones guardadas localmente. Pulsa + para crear una nueva hoja semanal.'
-                    : 'Tienes $localInspectionsCount ${localInspectionsCount == 1 ? 'revisión almacenada' : 'revisiones almacenadas'} en este dispositivo.',
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 14,
-                  height: 1.45,
-                ),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+          children: [
+            Text(
+              localInspectionsCount == 0
+                  ? 'Aún no hay revisiones guardadas localmente en este dispositivo.'
+                  : 'Tienes $localInspectionsCount ${localInspectionsCount == 1 ? 'revisión almacenada' : 'revisiones almacenadas'} en este dispositivo.',
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 14,
+                height: 1.45,
               ),
-              const SizedBox(height: 16),
-              const Divider(),
-              _QuickActionRow(
-                icon: Icons.assignment_outlined,
-                title: 'Mis revisiones',
-                subtitle: 'Consultar hojas semanales activas y cerradas',
-                onTap: onOpenMyInspections,
-              ),
-              const Divider(indent: 52),
-              _QuickActionRow(
-                icon: Icons.fact_check_outlined,
-                title: 'Checklist',
-                subtitle: 'Completar la revisión diaria del vehículo',
-                onTap: onOpenChecklist,
-              ),
-              const Divider(indent: 52),
-              _QuickActionRow(
-                icon: Icons.report_problem_outlined,
-                title: 'Novedades',
-                subtitle: 'Consultar y registrar novedades de la unidad',
-                onTap: onOpenIncidents,
-              ),
-              const Divider(indent: 52),
-              _QuickActionRow(
-                icon: Icons.history,
-                title: 'Historial',
-                subtitle: 'Revisar versiones y cambios registrados',
-                onTap: onOpenHistory,
-              ),
-              const Divider(),
-            ],
-          ),
+            ),
+            const SizedBox(height: 16),
+            const Divider(),
+            _ModuleActionRow(
+              icon: LucideIcons.clipboardList,
+              title: 'Mis revisiones',
+              subtitle: 'Consultar hojas semanales activas y cerradas',
+              onTap: onOpenMyInspections,
+            ),
+            const Divider(indent: 52),
+            _ModuleActionRow(
+              icon: LucideIcons.clipboardCheck,
+              title: 'Checklist',
+              subtitle: 'Completar la revisión diaria del vehículo',
+              onTap: onOpenChecklist,
+            ),
+            const Divider(indent: 52),
+            _ModuleActionRow(
+              icon: LucideIcons.triangleAlert,
+              title: 'Novedades',
+              subtitle: 'Consultar y registrar novedades de la unidad',
+              onTap: onOpenIncidents,
+            ),
+            const Divider(indent: 52),
+            _ModuleActionRow(
+              icon: LucideIcons.history,
+              title: 'Historial',
+              subtitle: 'Revisar versiones y cambios registrados',
+              onTap: onOpenHistory,
+            ),
+            const Divider(),
+          ],
         ),
       ),
     );

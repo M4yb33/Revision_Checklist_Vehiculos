@@ -94,8 +94,18 @@ class _FakeHomeRepository implements AuthRepository {
 void main() {
   sqfliteFfiInit();
 
+  test(
+      'new Flutter process starts unauthenticated without restoring previous session',
+      () async {
+    final provider = createDefaultAuthProvider();
+    await provider.initialize();
+    expect(provider.status, AuthStatus.unauthenticated);
+    expect(provider.profile, isNull);
+    provider.dispose();
+  });
+
   testWidgets(
-      'HomeScreen hides global status bar when online with 0 pending, and navigates via bottom nav and + FAB',
+      'HomeScreen shows shared header with global logout across Inicio, Revisiones, and Perfil tabs',
       (tester) async {
     final provider = AuthProvider(repository: _FakeHomeRepository());
     await provider.initialize();
@@ -110,38 +120,49 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Inicio tab
     expect(find.text('Hola, Carlos Andres'), findsOneWidget);
-    expect(find.text('REVISIÓN DE VEHÍCULOS'), findsNothing);
-    expect(find.text('Bienvenido'), findsNothing);
-    expect(find.text('En línea'), findsNothing);
+    expect(find.byKey(const Key('home_current_date')), findsOneWidget);
+    expect(find.byKey(const Key('home_header_logo')), findsOneWidget);
+    expect(find.byKey(const Key('home_header_logout_button')), findsOneWidget);
+    expect(
+      find.byKey(const Key('home_create_inspection_button')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('home_summary_strip')), findsOneWidget);
     expect(find.byKey(const Key('global_connection_status_bar')), findsNothing);
     expect(find.textContaining('0100000017'), findsNothing);
+    expect(find.textContaining('INSPECTOR'), findsNothing);
     expect(find.byKey(const Key('home_empty_inspections_state')), findsOneWidget);
 
-    // Bottom navigation switches to Revisiones and Perfil tabs.
+    // Revisiones tab also has the shared header logout button
     expect(find.byKey(const Key('home_bottom_nav')), findsOneWidget);
     await tester.tap(find.text('Revisiones'));
     await tester.pumpAndSettle();
     expect(find.text('Mis revisiones'), findsOneWidget);
+    expect(find.byKey(const Key('home_header_logout_button')), findsOneWidget);
 
+    // Perfil tab also has the shared header logout button (and no duplicate inside body)
     await tester.tap(find.text('Perfil'));
     await tester.pumpAndSettle();
-    expect(find.text('Perfil del revisor'), findsOneWidget);
-    expect(find.byKey(const Key('global_connection_status_bar')), findsNothing);
+    expect(find.byKey(const Key('profile_identity_header')), findsOneWidget);
+    expect(find.byKey(const Key('profile_emapa_logo')), findsOneWidget);
+    expect(find.text('Revisor · EP-EMAPA Ambato'), findsOneWidget);
+    expect(find.byKey(const Key('home_header_logout_button')), findsOneWidget);
     expect(find.textContaining('INSPECTOR'), findsNothing);
+    expect(find.textContaining('no editable'), findsNothing);
 
-    // Return to Inicio and verify + FAB navigates to CreateInspectionScreen.
+    // Return to Inicio and verify primary "Nueva revisión" button navigates to CreateInspectionScreen
     await tester.tap(find.text('Inicio'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home_create_inspection_fab')));
+    await tester.tap(find.byKey(const Key('home_create_inspection_button')));
     await tester.pumpAndSettle();
     expect(find.text('Crear revisión'), findsWidgets);
   });
 
   testWidgets(
-      'AppLifecycleState.inactive and brief background (<5 min) keep session; >=5 min background logs out',
+      'backgrounding or interrupting app preserves active session; HTTP 401 logs out and redirects to Login',
       (tester) async {
-    var currentTime = DateTime(2026, 12, 28, 12, 0, 0);
     final repository = _FakeHomeRepository();
     final provider = AuthProvider(repository: repository);
     await provider.initialize();
@@ -151,77 +172,32 @@ void main() {
         authProvider: provider,
         pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
         connectivityProbeInterval: null,
-        sessionTimeout: const Duration(minutes: 5),
-        clock: () => currentTime,
         initialRoute: AppRoutes.home,
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('Hola, Carlos Andres'), findsOneWidget);
 
-    // 1. inactive must NOT log out
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pumpAndSettle();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(provider.status, AuthStatus.authenticated);
-    expect(repository.logoutCalls, 0);
-
-    // 2. paused for 4m 59s -> resumed keeps session
+    await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump();
-    currentTime = currentTime.add(const Duration(minutes: 4, seconds: 59));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
+
     expect(provider.status, AuthStatus.authenticated);
+    expect(provider.profile, isNotNull);
     expect(repository.logoutCalls, 0);
 
-    // 3. paused for 5m 00s -> resumed logs out and redirects to Login
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump();
-    currentTime = currentTime.add(const Duration(minutes: 5));
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await provider.handleUnauthorized();
     await tester.pumpAndSettle();
 
     expect(provider.status, AuthStatus.unauthenticated);
     expect(provider.profile, isNull);
     expect(repository.logoutCalls, 1);
-    expect(find.text('Iniciar sesión'), findsWidgets);
-  });
-
-  testWidgets('5 minutes of foreground inactivity logs out and redirects to Login',
-      (tester) async {
-    final repository = _FakeHomeRepository();
-    final provider = AuthProvider(repository: repository);
-    await provider.initialize();
-
-    await tester.pumpWidget(
-      VehicleInspectionApp(
-        authProvider: provider,
-        pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
-        connectivityProbeInterval: null,
-        sessionTimeout: const Duration(minutes: 5),
-        initialRoute: AppRoutes.home,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(provider.status, AuthStatus.authenticated);
-
-    // Advance 4 minutes -> still authenticated
-    await tester.pump(const Duration(minutes: 4));
-    expect(provider.status, AuthStatus.authenticated);
-
-    // User tap resets inactivity timer
-    await tester.tap(find.text('Hola, Carlos Andres'));
-    await tester.pump(const Duration(minutes: 4));
-    expect(provider.status, AuthStatus.authenticated);
-
-    // Remaining 1 minute passes without interaction -> session expires
-    await tester.pump(const Duration(minutes: 1));
-    await tester.pumpAndSettle();
-    expect(provider.status, AuthStatus.unauthenticated);
-    expect(repository.logoutCalls, 1);
-    expect(find.text('Iniciar sesión'), findsWidgets);
+    expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
   });
 
   testWidgets(
@@ -248,7 +224,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('global_connection_status_bar')), findsNothing);
 
-    // Backend goes down -> next probe detects it within 3s, session stays alive
     repository.networkError = true;
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
@@ -256,7 +231,6 @@ void main() {
     expect(find.byKey(const Key('global_connection_status_bar')), findsOneWidget);
     expect(find.text('Sin conexión'), findsOneWidget);
 
-    // Backend returns -> shows "Conexión restablecida" for 2s, then hides
     repository.networkError = false;
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
@@ -267,7 +241,6 @@ void main() {
     expect(find.byKey(const Key('global_connection_status_bar')), findsNothing);
     expect(provider.status, AuthStatus.authenticated);
 
-    // Unmount widget cleanly so periodic timer is cancelled
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
@@ -300,6 +273,7 @@ void main() {
         authProvider: provider,
         pendingSyncCounter: PendingSyncCounter(
           loader: () async => 2,
+          draftInspectionsLoader: () async => 1,
           recentInspectionsLoader: (limit) async =>
               fiveInspections.take(limit).toList(),
         ),
@@ -310,19 +284,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // Single global top status bar mentioning both offline and 2 pending without duplication
     expect(find.byKey(const Key('global_connection_status_bar')), findsOneWidget);
     expect(find.textContaining('Sin conexión'), findsOneWidget);
     expect(find.textContaining('2 pendientes'), findsOneWidget);
 
-    // At most 3 recent inspections shown on Home
     expect(find.text('PBA-0001'), findsOneWidget);
     expect(find.text('PBA-0002'), findsOneWidget);
     expect(find.text('PBA-0003'), findsOneWidget);
     expect(find.text('PBA-0004'), findsNothing);
     expect(find.text('PBA-0005'), findsNothing);
 
-    // Ver todas navigates to Revisiones tab
     await tester.tap(find.byKey(const Key('home_view_all_inspections_button')));
     await tester.pumpAndSettle();
     expect(find.text('Mis revisiones'), findsOneWidget);
@@ -350,7 +321,7 @@ void main() {
   });
 
   testWidgets(
-      'ProfileScreen displays inspector details, warns about pending sync_queue items, and preserves SQLite on logout',
+      'ProfileScreen validates email/phone, cancels edit cleanly, saves updates, and supports logout from Perfil preserving SQLite',
       (tester) async {
     late AppDatabase appDatabase;
     late SyncQueueDao syncQueueDao;
@@ -393,17 +364,58 @@ void main() {
           loader: () async => initialPending ?? 0,
         ),
         connectivityProbeInterval: null,
-        initialRoute: AppRoutes.profile,
+        initialRoute: AppRoutes.home,
       ),
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Perfil'));
+    await tester.pumpAndSettle();
+
+    // Read mode assertions
+    expect(find.byKey(const Key('profile_identity_header')), findsOneWidget);
+    expect(find.byKey(const Key('profile_emapa_logo')), findsOneWidget);
+    expect(find.byKey(const Key('profile_identification_block')), findsOneWidget);
     expect(find.text('Carlos Andres Mendoza Paredes'), findsOneWidget);
     expect(find.text('0100000017'), findsOneWidget);
     expect(find.text('Revisor · EP-EMAPA Ambato'), findsOneWidget);
     expect(find.textContaining('INSPECTOR'), findsNothing);
 
-    // Edit email and phone and save
+    // Enter edit mode -> identity header remains visible
+    await tester.tap(find.byKey(const Key('profile_edit_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('profile_identity_header')), findsOneWidget);
+
+    // Invalid email & phone trigger validation errors
+    await tester.enterText(
+      find.byKey(const Key('profile_email_field')),
+      'correo-invalido',
+    );
+    await tester.enterText(
+      find.byKey(const Key('profile_phone_field')),
+      'abc',
+    );
+    final saveButton = find.byKey(const Key('profile_save_button'));
+    await tester.ensureVisible(saveButton);
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Ingresa un correo electrónico válido.'), findsOneWidget);
+    expect(
+      find.textContaining('El teléfono solo puede incluir dígitos'),
+      findsOneWidget,
+    );
+
+    // Cancel edit restores original values and exits edit mode
+    final cancelButton = find.byKey(const Key('profile_cancel_edit_button'));
+    await tester.ensureVisible(cancelButton);
+    await tester.tap(cancelButton);
+    await tester.pumpAndSettle();
+    expect(find.text('inspector1@empresa.local'), findsOneWidget);
+    expect(find.byKey(const Key('profile_edit_button')), findsOneWidget);
+
+    // Re-enter edit mode, enter valid email & phone, and save
+    await tester.tap(find.byKey(const Key('profile_edit_button')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('profile_email_field')),
       'nuevo@emapa.gob.ec',
@@ -412,10 +424,10 @@ void main() {
       find.byKey(const Key('profile_phone_field')),
       '0991234567',
     );
-    final saveButton = find.byKey(const Key('profile_save_button'));
-    await tester.ensureVisible(saveButton);
-    await tester.tap(saveButton);
+    await tester.ensureVisible(find.byKey(const Key('profile_save_button')));
+    await tester.tap(find.byKey(const Key('profile_save_button')));
     await tester.pumpAndSettle();
+
     expect(
       find.text('Datos de contacto actualizados correctamente.'),
       findsOneWidget,
@@ -423,24 +435,86 @@ void main() {
     expect(provider.profile?.email, 'nuevo@emapa.gob.ec');
     expect(provider.profile?.phone, '0991234567');
 
-    await tester.ensureVisible(find.byKey(const Key('profile_logout_button')));
-    await tester.tap(find.byKey(const Key('profile_logout_button')));
+    // Logout directly from Perfil shared header warns about pending sync_queue & preserves SQLite
+    await tester.tap(find.byKey(const Key('home_header_logout_button')));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('1 operación pendiente'), findsOneWidget);
-    expect(find.textContaining('se conservarán en el dispositivo'), findsOneWidget);
+    expect(
+      find.textContaining('se conservarán en el dispositivo'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const Key('profile_confirm_logout_button')));
     await tester.pumpAndSettle();
 
     expect(repository.logoutCalls, 1);
     expect(provider.status, AuthStatus.unauthenticated);
-    expect(find.text('Iniciar sesión'), findsWidgets);
+    expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
 
-    // SQLite sync_queue pending item must remain intact after logout.
     final pendingAfterLogout = await tester.runAsync(
       () => syncQueueDao.findByStatus(SyncStatus.pending),
     );
     expect(pendingAfterLogout, hasLength(1));
+  });
+
+  testWidgets('logout works from Revisiones shared header', (tester) async {
+    final repo = _FakeHomeRepository();
+    final provider = AuthProvider(repository: repo);
+    await provider.initialize();
+
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: provider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+        connectivityProbeInterval: null,
+        initialRoute: AppRoutes.home,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Revisiones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home_header_logout_button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('¿Deseas cerrar tu sesión en este dispositivo?'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('profile_confirm_logout_button')));
+    await tester.pumpAndSettle();
+    expect(repo.logoutCalls, 1);
+    expect(provider.status, AuthStatus.unauthenticated);
+  });
+
+  testWidgets('logout works from Inicio shared header with cancel and confirm',
+      (tester) async {
+    final repo = _FakeHomeRepository();
+    final provider = AuthProvider(repository: repo);
+    await provider.initialize();
+
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: provider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+        connectivityProbeInterval: null,
+        initialRoute: AppRoutes.home,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('home_header_logout_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cancel_logout_button')));
+    await tester.pumpAndSettle();
+    expect(repo.logoutCalls, 0);
+    expect(provider.status, AuthStatus.authenticated);
+
+    await tester.tap(find.byKey(const Key('home_header_logout_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('profile_confirm_logout_button')));
+    await tester.pumpAndSettle();
+    expect(repo.logoutCalls, 1);
+    expect(provider.status, AuthStatus.unauthenticated);
   });
 }

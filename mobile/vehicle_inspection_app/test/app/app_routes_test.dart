@@ -88,6 +88,7 @@ void main() {
       VehicleInspectionApp(
         authProvider: authProvider,
         pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+        connectivityProbeInterval: null,
         initialRoute: AppRoutes.home,
       ),
     );
@@ -97,7 +98,7 @@ void main() {
     final expectedRoutes = <String, String>{
       AppRoutes.login: 'Iniciar sesión',
       AppRoutes.changePassword: 'Cambiar contraseña',
-      AppRoutes.profile: 'Perfil del revisor',
+      AppRoutes.profile: 'Perfil',
       AppRoutes.myInspections: 'Mis revisiones',
       AppRoutes.createInspection: 'Crear revisión',
       AppRoutes.checklist: 'Checklist',
@@ -127,6 +128,7 @@ void main() {
       VehicleInspectionApp(
         authProvider: authProvider,
         pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+        connectivityProbeInterval: null,
       ),
     );
     // Phase 2: only Emapa.png appears in Splash (no second banner logo during Splash)
@@ -139,7 +141,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('login_hero_emblem')), findsOneWidget);
     expect(find.byKey(const Key('login_emapa_banner')), findsNothing);
-    expect(find.text('Bienvenido'), findsOneWidget);
+    expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
     expect(find.text('Iniciar sesión'), findsWidgets);
   });
 
@@ -155,6 +157,7 @@ void main() {
       VehicleInspectionApp(
         authProvider: authProvider,
         pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+        connectivityProbeInterval: null,
       ),
     );
     await tester.pumpAndSettle();
@@ -174,10 +177,12 @@ void main() {
       VehicleInspectionApp(
         authProvider: authProvider,
         pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+        connectivityProbeInterval: null,
       ),
     );
     await tester.pump();
-    expect(find.text('Verificando sesión…'), findsOneWidget);
+    expect(find.text('EP-EMAPA Ambato'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text('Inicio'), findsNothing);
 
     completer.complete(_testProfile(mustChangePassword: true));

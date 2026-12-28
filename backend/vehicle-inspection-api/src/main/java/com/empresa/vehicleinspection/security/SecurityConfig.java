@@ -1,5 +1,6 @@
 package com.empresa.vehicleinspection.security;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -55,7 +56,8 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationFilter jwtAuthenticationFilter,
-            SecurityErrorResponseWriter errorResponseWriter
+            SecurityErrorResponseWriter errorResponseWriter,
+            @Value("${springdoc.api-docs.enabled:false}") boolean openApiEnabled
     ) throws Exception {
         return http
                 .cors(Customizer.withDefaults())
@@ -79,13 +81,15 @@ public class SecurityConfig {
                                 "No se puede acceder con estas credenciales."
                         ))
                 )
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.OPTIONS, "/api/v1/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
-                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-                        .requestMatchers("/api/v1/**").hasRole("INSPECTOR")
-                        .anyRequest().authenticated()
-                )
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers(HttpMethod.OPTIONS, "/api/v1/**").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll();
+                    if (openApiEnabled) {
+                        auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    }
+                    auth.requestMatchers("/api/v1/**").hasRole("INSPECTOR")
+                            .anyRequest().authenticated();
+                })
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }

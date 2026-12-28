@@ -8,13 +8,14 @@ import '../../app/theme/app_theme.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/emapa_logo_badge.dart';
 
-/// Institutional EMAPA splash screen with a continuous 2-phase entrance before
-/// handing off `Emapa.png` via [Hero] to [LoginScreen]:
+/// Institutional EMAPA splash screen with a continuous multi-step sequence:
 ///
-/// 1. Phase 1 (`0.00–0.36`): Water drop falls and expands into concentric ripples.
-/// 2. Phase 2 (`0.34–0.80`): Reveals only `Emapa.png` progressively from the ripple.
-/// 3. Phase 3 (transition): `Hero(tag: EmapaLogoBadge.heroTag)` lifts and scales
-///    `Emapa.png` seamlessly into the login header once session check completes.
+/// 1. Institutional deep-navy canvas (`#0D274A`).
+/// 2. Water drop appears and falls smoothly (`0.00–0.32`).
+/// 3. Concentric water ripples expand on impact (`0.28–0.64`).
+/// 4. Circular reveal brings `Emapa.png` cleanly into view (`0.34–0.74`).
+/// 5. Logo rises smoothly toward its upper anchor (`0.72–0.96`).
+/// 6. Seamless [Hero] handoff into [LoginScreen] once initialization finishes.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -127,7 +128,7 @@ class _SplashScreenState extends State<SplashScreen>
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 520;
-            final logoHeight = compact ? 84.0 : 108.0;
+            final logoHeight = compact ? 84.0 : 104.0;
 
             return Center(
               child: Padding(
@@ -137,25 +138,29 @@ class _SplashScreenState extends State<SplashScreen>
                   builder: (context, _) {
                     final t = _controller.value;
 
-                    // Phase 1: water drop falls (0.00 -> 0.34) and expands into ripples (0.30 -> 0.68)
+                    // Phase 1–2: water drop falls (0.00 -> 0.32) and ripples expand (0.28 -> 0.64)
                     final dropProgress =
-                        Curves.easeInCubic.transform(_interval(t, 0.0, 0.34));
+                        Curves.easeInCubic.transform(_interval(t, 0.0, 0.32));
                     final dropOpacity = t < 0.06
                         ? _interval(t, 0.0, 0.06)
-                        : (t < 0.32 ? 1.0 : 1.0 - _interval(t, 0.32, 0.40));
+                        : (t < 0.30 ? 1.0 : 1.0 - _interval(t, 0.30, 0.38));
                     final rippleProgress =
-                        Curves.easeOutCubic.transform(_interval(t, 0.30, 0.68));
+                        Curves.easeOutCubic.transform(_interval(t, 0.28, 0.64));
 
-                    // Phase 2: progressive reveal of Emapa.png only (0.36 -> 0.80)
+                    // Phase 3–4: progressive circular reveal of Emapa.png (0.34 -> 0.74)
                     final revealT =
-                        Curves.easeOutCubic.transform(_interval(t, 0.36, 0.80));
+                        Curves.easeOutCubic.transform(_interval(t, 0.34, 0.74));
                     final logoOpacity =
-                        Curves.easeOut.transform(_interval(t, 0.36, 0.72));
-                    final logoScale = 0.86 + (0.14 * revealT);
+                        Curves.easeOut.transform(_interval(t, 0.34, 0.68));
+                    final logoScale = 0.88 + (0.12 * revealT);
 
-                    // Subtle status caption while session verification finishes (0.78 -> 1.00)
+                    // Phase 5: smooth upward lift toward login header position (0.72 -> 0.96)
+                    final liftT =
+                        Curves.easeOutCubic.transform(_interval(t, 0.72, 0.96));
+                    final liftOffsetY = -(compact ? 14.0 : 22.0) * liftT;
+
                     final statusOpacity =
-                        Curves.easeOut.transform(_interval(t, 0.78, 1.0));
+                        Curves.easeOut.transform(_interval(t, 0.74, 0.98));
 
                     return Column(
                       mainAxisSize: MainAxisSize.min,
@@ -175,21 +180,26 @@ class _SplashScreenState extends State<SplashScreen>
                                   ),
                                 ),
                               ),
-                              Opacity(
-                                opacity: logoOpacity,
-                                child: Transform.scale(
-                                  scale: logoScale,
-                                  child: ClipOval(
-                                    clipper: _CircularRevealClipper(
-                                      fraction: revealT,
-                                    ),
-                                    child: Hero(
-                                      tag: EmapaLogoBadge.heroTag,
-                                      child: Material(
-                                        type: MaterialType.transparency,
-                                        child: EmapaLogoBadge(
-                                          key: const Key('splash_primary_logo'),
-                                          height: logoHeight,
+                              Transform.translate(
+                                offset: Offset(0, liftOffsetY),
+                                child: Opacity(
+                                  opacity: logoOpacity,
+                                  child: Transform.scale(
+                                    scale: logoScale,
+                                    child: ClipOval(
+                                      clipper: _CircularRevealClipper(
+                                        fraction: revealT,
+                                      ),
+                                      child: Hero(
+                                        tag: EmapaLogoBadge.heroTag,
+                                        child: Material(
+                                          type: MaterialType.transparency,
+                                          child: EmapaLogoBadge(
+                                            key: const Key(
+                                              'splash_primary_logo',
+                                            ),
+                                            height: logoHeight,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -199,7 +209,7 @@ class _SplashScreenState extends State<SplashScreen>
                             ],
                           ),
                         ),
-                        SizedBox(height: compact ? 14 : 22),
+                        SizedBox(height: compact ? 8 : 14),
                         Opacity(
                           opacity: statusOpacity,
                           child: const Column(
@@ -214,23 +224,25 @@ class _SplashScreenState extends State<SplashScreen>
                                   letterSpacing: -0.2,
                                 ),
                               ),
-                              SizedBox(height: 12),
+                              SizedBox(height: 4),
+                              Text(
+                                'EP-EMAPA Ambato',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppColors.headerSubtitle,
+                                  fontSize: 13,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                              SizedBox(height: 16),
                               SizedBox(
-                                width: 20,
-                                height: 20,
+                                width: 18,
+                                height: 18,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2.0,
                                   valueColor: AlwaysStoppedAnimation<Color>(
                                     AppColors.waterAccent,
                                   ),
-                                ),
-                              ),
-                              SizedBox(height: 8),
-                              Text(
-                                'Verificando sesión…',
-                                style: TextStyle(
-                                  color: Color(0xFFCBD5E1),
-                                  fontSize: 12,
                                 ),
                               ),
                             ],
@@ -282,8 +294,6 @@ class _CircularRevealClipper extends CustomClipper<Rect> {
   }
 }
 
-/// Draws a falling water drop with subtle specular highlight followed by
-/// three concentric expanding water ripples on impact.
 class _WaterDropRipplePainter extends CustomPainter {
   const _WaterDropRipplePainter({
     required this.dropProgress,
@@ -326,7 +336,6 @@ class _WaterDropRipplePainter extends CustomPainter {
         ..style = PaintingStyle.fill;
       canvas.drawPath(dropPath, dropPaint);
 
-      // Subtle specular highlight inside the water drop
       final highlightPaint = Paint()
         ..color = Colors.white.withValues(alpha: dropOpacity * 0.55)
         ..style = PaintingStyle.fill;

@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@ActiveProfiles("test")
+@ActiveProfiles("dev")
 @TestPropertySource(properties = {
         "app.jwt.secret=test-only-jwt-secret-key-with-at-least-32-bytes-length",
         "app.jwt.expiration-seconds=43200",

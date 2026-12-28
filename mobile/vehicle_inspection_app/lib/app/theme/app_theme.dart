@@ -31,7 +31,11 @@ class AppColors {
   /// Secondary text with WCAG AA contrast on light surfaces.
   static const Color textSecondary = Color(0xFF4A5D73);
 
+  /// Subtle light text on dark institutional headers.
+  static const Color headerSubtitle = Color(0xFFCBD5E1);
+
   /// Semantic status colors.
+  static const Color infoBg = Color(0xFFEAF4FA);
   static const Color online = Color(0xFF157347);
   static const Color onlineBg = Color(0xFFECFDF5);
   static const Color offline = Color(0xFF9A5B00);

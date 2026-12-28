@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../presentation/screens/change_password_screen.dart';
 import '../../presentation/screens/checklist_screen.dart';
 import '../../presentation/screens/create_inspection_screen.dart';
@@ -10,6 +11,7 @@ import '../../presentation/screens/my_inspections_screen.dart';
 import '../../presentation/screens/profile_screen.dart';
 import '../../presentation/screens/splash_screen.dart';
 import '../../presentation/screens/sync_screen.dart';
+import 'auth_guard.dart';
 
 class AppRoutes {
   AppRoutes._();
@@ -26,24 +28,28 @@ class AppRoutes {
   static const String history = '/inspections/history';
   static const String sync = '/sync';
 
+  static bool isPublicRoute(String? name) =>
+      name == null || name == splash || name == '/' || name == login;
+
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final Widget page = switch (settings.name) {
       splash || '/' => const SplashScreen(),
       login => const LoginScreen(),
-      changePassword => const ChangePasswordScreen(),
-      home => const HomeScreen(),
-      profile => const ProfileScreen(),
-      myInspections => const MyInspectionsScreen(),
-      createInspection => const CreateInspectionScreen(),
-      checklist => const ChecklistScreen(),
-      incidents => const IncidentsScreen(),
-      history => const HistoryScreen(),
-      sync => const SyncScreen(),
+      changePassword => const AuthGuard(
+          requirePasswordChangeOnly: true,
+          child: ChangePasswordScreen(),
+        ),
+      home => const AuthGuard(child: HomeScreen()),
+      profile => const AuthGuard(child: ProfileScreen()),
+      myInspections => const AuthGuard(child: MyInspectionsScreen()),
+      createInspection => const AuthGuard(child: CreateInspectionScreen()),
+      checklist => const AuthGuard(child: ChecklistScreen()),
+      incidents => const AuthGuard(child: IncidentsScreen()),
+      history => const AuthGuard(child: HistoryScreen()),
+      sync => const AuthGuard(child: SyncScreen()),
       _ => const SplashScreen(),
     };
 
-    // Smooth Hero-friendly transition into Login (520ms) and brief fade for other
-    // root destinations so the dark institutional canvas transitions without white flashes.
     if (settings.name == login) {
       return PageRouteBuilder<void>(
         settings: settings,

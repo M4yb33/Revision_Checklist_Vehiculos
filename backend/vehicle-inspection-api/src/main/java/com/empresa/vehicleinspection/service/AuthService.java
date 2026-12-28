@@ -163,9 +163,8 @@ public class AuthService {
             );
         }
 
-        String normalizedPhone = (request.phone() == null || request.phone().isBlank())
-                ? null
-                : request.phone().trim();
+        String normalizedPhone = com.empresa.vehicleinspection.validation.ContactPhoneValidator
+                .normalize(request.phone());
 
         user.setEmail(normalizedEmail);
         user.setPhone(normalizedPhone);

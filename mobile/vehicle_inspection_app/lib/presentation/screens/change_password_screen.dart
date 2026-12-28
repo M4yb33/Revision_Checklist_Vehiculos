@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/routes/app_routes.dart';
 import '../../app/theme/app_theme.dart';
 import '../providers/auth_provider.dart';
 
-/// Mandatory first-login password change screen.
+/// Mandatory first-login password change screen using uniform Lucide icons.
 ///
 /// Enforces the exact password policy validated by the backend (`AuthService.changePassword`)
 /// and only navigates to [AppRoutes.home] after the backend confirms `mustChangePassword == false`.
@@ -148,19 +149,26 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     final isBusy = authProvider.isBusy;
     final errorMessage = authProvider.errorMessage;
     final mandatory = authProvider.requiresPasswordChange;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return PopScope(
       canPop: !mandatory,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Cambiar contraseña'),
+          title: const Row(
+            children: [
+              Icon(LucideIcons.keyRound, size: 20, color: Colors.white),
+              SizedBox(width: 10),
+              Text('Cambiar contraseña'),
+            ],
+          ),
           automaticallyImplyLeading: !mandatory,
           actions: [
             if (mandatory)
               TextButton.icon(
                 onPressed: isBusy ? null : _logout,
                 style: TextButton.styleFrom(foregroundColor: Colors.white),
-                icon: const Icon(Icons.logout, size: 18),
+                icon: const Icon(LucideIcons.logOut, size: 18),
                 label: const Text('Salir'),
               ),
           ],
@@ -175,280 +183,317 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 child: Form(
                   key: _formKey,
                   child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEAF4FA),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppColors.waterAccent.withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: const Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.shield_outlined,
-                          color: AppColors.primaryDeep,
-                          size: 22,
-                        ),
-                        SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Por seguridad, debes reemplazar tu contraseña temporal antes de continuar.',
-                            style: TextStyle(
-                              color: AppColors.textPrimary,
-                              fontSize: 14,
-                              height: 1.45,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (errorMessage != null) ...[
-                    const SizedBox(height: 16),
-                    Semantics(
-                      liveRegion: true,
-                      child: Container(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: AppColors.dangerBg,
+                          color: AppColors.infoBg,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.dangerBorder),
+                          border: Border.all(
+                            color: AppColors.waterAccent.withValues(alpha: 0.45),
+                          ),
                         ),
-                        child: Row(
+                        child: const Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(
-                              Icons.error_outline,
-                              color: AppColors.danger,
+                            Icon(
+                              LucideIcons.shieldCheck,
+                              color: AppColors.primaryDeep,
                               size: 20,
                             ),
-                            const SizedBox(width: 10),
+                            SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                errorMessage,
-                                style: const TextStyle(
-                                  color: AppColors.danger,
+                                'Por seguridad, debes reemplazar tu contraseña temporal antes de continuar.',
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
                                   fontSize: 14,
-                                  height: 1.4,
+                                  height: 1.45,
                                 ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                    ),
-                  ],
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Contraseña temporal actual',
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    key: const Key('change_current_password_field'),
-                    controller: _currentPasswordController,
-                    enabled: !isBusy,
-                    obscureText: _obscureCurrent,
-                    textInputAction: TextInputAction.next,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(
-                      hintText: 'Ingresa tu contraseña temporal',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        tooltip: _obscureCurrent
-                            ? 'Mostrar contraseña actual'
-                            : 'Ocultar contraseña actual',
-                        onPressed: isBusy
-                            ? null
-                            : () => setState(
-                                  () => _obscureCurrent = !_obscureCurrent,
+                      if (errorMessage != null) ...[
+                        const SizedBox(height: 16),
+                        Semantics(
+                          liveRegion: true,
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.dangerBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppColors.dangerBorder),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  LucideIcons.circleAlert,
+                                  color: AppColors.danger,
+                                  size: 20,
                                 ),
-                        icon: Icon(
-                          _obscureCurrent
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                      ),
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Ingresa tu contraseña actual.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 18),
-                  const Text(
-                    'Nueva contraseña',
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    key: const Key('change_new_password_field'),
-                    controller: _newPasswordController,
-                    enabled: !isBusy,
-                    obscureText: _obscureNew,
-                    textInputAction: TextInputAction.next,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(
-                      hintText: 'Crea una nueva contraseña',
-                      prefixIcon: const Icon(Icons.key_outlined),
-                      suffixIcon: IconButton(
-                        tooltip: _obscureNew
-                            ? 'Mostrar nueva contraseña'
-                            : 'Ocultar nueva contraseña',
-                        onPressed: isBusy
-                            ? null
-                            : () => setState(() => _obscureNew = !_obscureNew),
-                        icon: Icon(
-                          _obscureNew
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                      ),
-                    ),
-                    validator: _validateNewPassword,
-                  ),
-                  const SizedBox(height: 18),
-                  const Text(
-                    'Confirmar nueva contraseña',
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    key: const Key('change_confirm_password_field'),
-                    controller: _confirmPasswordController,
-                    enabled: !isBusy,
-                    obscureText: _obscureConfirm,
-                    textInputAction: TextInputAction.done,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(
-                      hintText: 'Repite tu nueva contraseña',
-                      prefixIcon: const Icon(Icons.check_circle_outline),
-                      suffixIcon: IconButton(
-                        tooltip: _obscureConfirm
-                            ? 'Mostrar confirmación'
-                            : 'Ocultar confirmación',
-                        onPressed: isBusy
-                            ? null
-                            : () => setState(
-                                  () => _obscureConfirm = !_obscureConfirm,
-                                ),
-                        icon: Icon(
-                          _obscureConfirm
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                      ),
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Confirma tu nueva contraseña.';
-                      }
-                      if (value != _newPasswordController.text) {
-                        return 'Las contraseñas no coinciden.';
-                      }
-                      return null;
-                    },
-                    onFieldSubmitted: (_) => _submit(),
-                  ),
-                  const SizedBox(height: 20),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Requisitos de la nueva contraseña',
-                          style: TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        _RequirementRow(
-                          label: 'Entre 8 y 72 caracteres',
-                          met: _hasValidLength,
-                        ),
-                        _RequirementRow(
-                          label: 'Sin espacios',
-                          met: _hasNoWhitespace,
-                        ),
-                        _RequirementRow(
-                          label: 'Al menos una letra mayúscula',
-                          met: _hasUppercase,
-                        ),
-                        _RequirementRow(
-                          label: 'Al menos una letra minúscula',
-                          met: _hasLowercase,
-                        ),
-                        _RequirementRow(
-                          label: 'Al menos un número',
-                          met: _hasDigit,
-                        ),
-                        _RequirementRow(
-                          label: 'Diferente a la contraseña actual',
-                          met: _differsFromCurrent,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  FilledButton(
-                    key: const Key('change_password_submit_button'),
-                    onPressed: isBusy ? null : _submit,
-                    child: isBusy
-                        ? const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    Colors.white,
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    errorMessage,
+                                    style: const TextStyle(
+                                      color: AppColors.danger,
+                                      fontSize: 14,
+                                      height: 1.4,
+                                    ),
                                   ),
                                 ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      const Text(
+                        'Contraseña temporal actual',
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        key: const Key('change_current_password_field'),
+                        controller: _currentPasswordController,
+                        enabled: !isBusy,
+                        obscureText: _obscureCurrent,
+                        textInputAction: TextInputAction.next,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: InputDecoration(
+                          hintText: 'Ingresa tu contraseña temporal',
+                          prefixIcon: const Icon(
+                            LucideIcons.lock,
+                            size: 20,
+                            color: AppColors.textSecondary,
+                          ),
+                          suffixIcon: _PasswordVisibilityButton(
+                            obscure: _obscureCurrent,
+                            enabled: !isBusy,
+                            reduceMotion: reduceMotion,
+                            tooltip: _obscureCurrent
+                                ? 'Mostrar contraseña actual'
+                                : 'Ocultar contraseña actual',
+                            onPressed: () => setState(
+                              () => _obscureCurrent = !_obscureCurrent,
+                            ),
+                          ),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.isEmpty) {
+                            return 'Ingresa tu contraseña actual.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Nueva contraseña',
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        key: const Key('change_new_password_field'),
+                        controller: _newPasswordController,
+                        enabled: !isBusy,
+                        obscureText: _obscureNew,
+                        textInputAction: TextInputAction.next,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: InputDecoration(
+                          hintText: 'Crea una nueva contraseña',
+                          prefixIcon: const Icon(
+                            LucideIcons.keyRound,
+                            size: 20,
+                            color: AppColors.textSecondary,
+                          ),
+                          suffixIcon: _PasswordVisibilityButton(
+                            obscure: _obscureNew,
+                            enabled: !isBusy,
+                            reduceMotion: reduceMotion,
+                            tooltip: _obscureNew
+                                ? 'Mostrar nueva contraseña'
+                                : 'Ocultar nueva contraseña',
+                            onPressed: () =>
+                                setState(() => _obscureNew = !_obscureNew),
+                          ),
+                        ),
+                        validator: _validateNewPassword,
+                      ),
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Confirmar nueva contraseña',
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        key: const Key('change_confirm_password_field'),
+                        controller: _confirmPasswordController,
+                        enabled: !isBusy,
+                        obscureText: _obscureConfirm,
+                        textInputAction: TextInputAction.done,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: InputDecoration(
+                          hintText: 'Repite tu nueva contraseña',
+                          prefixIcon: const Icon(
+                            LucideIcons.circleCheck,
+                            size: 20,
+                            color: AppColors.textSecondary,
+                          ),
+                          suffixIcon: _PasswordVisibilityButton(
+                            obscure: _obscureConfirm,
+                            enabled: !isBusy,
+                            reduceMotion: reduceMotion,
+                            tooltip: _obscureConfirm
+                                ? 'Mostrar confirmación'
+                                : 'Ocultar confirmación',
+                            onPressed: () => setState(
+                              () => _obscureConfirm = !_obscureConfirm,
+                            ),
+                          ),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.isEmpty) {
+                            return 'Confirma tu nueva contraseña.';
+                          }
+                          if (value != _newPasswordController.text) {
+                            return 'Las contraseñas no coinciden.';
+                          }
+                          return null;
+                        },
+                        onFieldSubmitted: (_) => _submit(),
+                      ),
+                      const SizedBox(height: 20),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Requisitos de la nueva contraseña',
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
                               ),
-                              SizedBox(width: 12),
-                              Text('Actualizando…'),
-                            ],
-                          )
-                        : const Text('Actualizar contraseña'),
+                            ),
+                            const SizedBox(height: 10),
+                            _RequirementRow(
+                              label: 'Entre 8 y 72 caracteres',
+                              met: _hasValidLength,
+                            ),
+                            _RequirementRow(
+                              label: 'Sin espacios',
+                              met: _hasNoWhitespace,
+                            ),
+                            _RequirementRow(
+                              label: 'Al menos una letra mayúscula',
+                              met: _hasUppercase,
+                            ),
+                            _RequirementRow(
+                              label: 'Al menos una letra minúscula',
+                              met: _hasLowercase,
+                            ),
+                            _RequirementRow(
+                              label: 'Al menos un número',
+                              met: _hasDigit,
+                            ),
+                            _RequirementRow(
+                              label: 'Diferente a la contraseña actual',
+                              met: _differsFromCurrent,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      FilledButton(
+                        key: const Key('change_password_submit_button'),
+                        onPressed: isBusy ? null : _submit,
+                        child: isBusy
+                            ? const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(width: 12),
+                                  Text('Actualizando…'),
+                                ],
+                              )
+                            : const Text('Actualizar contraseña'),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PasswordVisibilityButton extends StatelessWidget {
+  const _PasswordVisibilityButton({
+    required this.obscure,
+    required this.enabled,
+    required this.reduceMotion,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final bool obscure;
+  final bool enabled;
+  final bool reduceMotion;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      tooltip: tooltip,
+      onPressed: enabled ? onPressed : null,
+      icon: AnimatedSwitcher(
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 160),
+        child: Icon(
+          obscure ? LucideIcons.eye : LucideIcons.eyeOff,
+          key: ValueKey<bool>(obscure),
+          size: 20,
+          color: AppColors.textSecondary,
         ),
       ),
     );
@@ -472,7 +517,7 @@ class _RequirementRow extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            met ? Icons.check_circle : Icons.radio_button_unchecked,
+            met ? LucideIcons.circleCheck : LucideIcons.circle,
             size: 16,
             color: color,
           ),
