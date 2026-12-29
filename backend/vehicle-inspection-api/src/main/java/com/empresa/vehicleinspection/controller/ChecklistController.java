@@ -34,6 +34,7 @@ public class ChecklistController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Estructura vigente"),
             @ApiResponse(responseCode = "401", description = "Autenticación requerida"),
+            @ApiResponse(responseCode = "403", description = "Rol sin autorización"),
             @ApiResponse(responseCode = "404", description = "No existe una versión del checklist"),
             @ApiResponse(responseCode = "500", description = "Error interno")
     })
@@ -48,7 +49,9 @@ public class ChecklistController {
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Historial de versiones"),
-            @ApiResponse(responseCode = "401", description = "Autenticación requerida")
+            @ApiResponse(responseCode = "401", description = "Autenticación requerida"),
+            @ApiResponse(responseCode = "403", description = "Rol sin autorización"),
+            @ApiResponse(responseCode = "500", description = "Error interno")
     })
     public List<ChecklistVersionResponse> getVersions() {
         return checklistVersionService.getVersions();
@@ -61,8 +64,11 @@ public class ChecklistController {
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Snapshot solicitado"),
+            @ApiResponse(responseCode = "400", description = "Número de versión inválido"),
             @ApiResponse(responseCode = "401", description = "Autenticación requerida"),
-            @ApiResponse(responseCode = "404", description = "Versión no encontrada")
+            @ApiResponse(responseCode = "403", description = "Rol sin autorización"),
+            @ApiResponse(responseCode = "404", description = "Versión no encontrada"),
+            @ApiResponse(responseCode = "500", description = "Error interno")
     })
     public ChecklistVersionResponse getVersion(@PathVariable Integer versionNumber) {
         return checklistVersionService.getVersion(versionNumber);

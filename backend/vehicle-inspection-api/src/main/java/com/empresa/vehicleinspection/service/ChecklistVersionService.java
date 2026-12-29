@@ -89,6 +89,7 @@ public class ChecklistVersionService {
         validateDefinition(itemNumber, description, status);
         List<ChecklistVersionItem> previousItems = items(previous);
         ensureItemNumberAvailable(previousItems, itemNumber, null);
+        ensureAtLeastOneActiveItem(previousItems, null, status);
 
         ChecklistItem item = new ChecklistItem();
         item.setItemNumber(itemNumber);
@@ -131,6 +132,7 @@ public class ChecklistVersionService {
             return toResponse(previous, true);
         }
         ensureItemNumberAvailable(previousItems, itemNumber, itemId);
+        ensureAtLeastOneActiveItem(previousItems, itemId, status);
 
         ChecklistItem replacement = new ChecklistItem();
         replacement.setItemNumber(itemNumber);
@@ -158,6 +160,7 @@ public class ChecklistVersionService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Item no pertenece a la version vigente: " + itemId
                 ));
+        ensureAtLeastOneActiveItem(previousItems, itemId, null);
 
         return publishVersion(
                 previous,
@@ -284,6 +287,25 @@ public class ChecklistVersionService {
         if (used) {
             throw new ConflictException(
                     "CONFLICT", "El numero del item ya existe en la version vigente"
+            );
+        }
+    }
+
+    private void ensureAtLeastOneActiveItem(
+            List<ChecklistVersionItem> currentItems,
+            Long excludedItemId,
+            RecordStatus replacementStatus
+    ) {
+        long activeItems = currentItems.stream()
+                    .filter(link -> !link.getChecklistItem().getId().equals(excludedItemId))
+                    .filter(link -> link.getChecklistItem().getStatus() == RecordStatus.ACTIVE)
+                    .count();
+        if (replacementStatus == RecordStatus.ACTIVE) {
+            activeItems++;
+        }
+        if (activeItems == 0) {
+            throw new ConflictException(
+                    "CONFLICT", "El checklist debe conservar al menos un item activo"
             );
         }
     }

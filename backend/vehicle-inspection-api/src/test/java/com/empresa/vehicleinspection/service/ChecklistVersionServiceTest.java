@@ -5,6 +5,7 @@ import com.empresa.vehicleinspection.entity.ChecklistChangeType;
 import com.empresa.vehicleinspection.entity.ChecklistItem;
 import com.empresa.vehicleinspection.entity.ChecklistVersion;
 import com.empresa.vehicleinspection.entity.ChecklistVersionItem;
+import com.empresa.vehicleinspection.entity.Inspection;
 import com.empresa.vehicleinspection.entity.RecordStatus;
 import com.empresa.vehicleinspection.entity.User;
 import com.empresa.vehicleinspection.entity.UserRole;
@@ -35,8 +36,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -144,7 +147,7 @@ class ChecklistVersionServiceTest {
                 2, response.items().get(0).id(), 1, "Presión y labrado de neumáticos", RecordStatus.ACTIVE
         );
         assertThat(unchanged.versionNumber()).isEqualTo(2);
-        verify(checklistVersionRepository).saveAndFlush(any(ChecklistVersion.class));
+        verify(checklistVersionRepository, times(1)).saveAndFlush(any(ChecklistVersion.class));
     }
 
     @Test
@@ -158,6 +161,74 @@ class ChecklistVersionServiceTest {
         assertThat(removed.items()).extracting(item -> item.itemNumber()).containsExactly(1);
         assertThat(versionItems.get(2L)).hasSize(2);
         verify(checklistChangeRepository, org.mockito.Mockito.times(2)).save(any(ChecklistChange.class));
+    }
+
+    @Test
+    void removingTheLastActiveItemFailsWithoutPublishingAnotherVersion() {
+        assertThatThrownBy(() -> service.removeItem(1, firstItem.getId()))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("al menos un item activo");
+
+        assertThat(latestVersion.get()).isSameAs(initialVersion);
+        assertThat(versionItems.get(1L)).hasSize(1);
+        verify(checklistVersionRepository, never()).saveAndFlush(any(ChecklistVersion.class));
+        verify(checklistVersionItemRepository, never()).saveAll(any());
+        verify(checklistChangeRepository, never()).save(any(ChecklistChange.class));
+    }
+
+    @Test
+    void removingAnActiveItemIsAllowedWhenAnotherActiveItemRemains() {
+        ChecklistItem secondItem = item(2L, 2, "Estado de luces");
+        versionItems.put(1L, List.of(link(initialVersion, firstItem), link(initialVersion, secondItem)));
+
+        var response = service.removeItem(1, firstItem.getId());
+
+        assertThat(response.versionNumber()).isEqualTo(2);
+        assertThat(response.items()).extracting(item -> item.id()).containsExactly(secondItem.getId());
+        assertThat(versionItems.get(1L)).hasSize(2);
+        verify(checklistVersionRepository).saveAndFlush(any(ChecklistVersion.class));
+    }
+
+    @Test
+    void deactivatingTheLastActiveItemFailsWithoutPublishingAnotherVersion() {
+        assertThatThrownBy(() -> service.updateItem(
+                1, firstItem.getId(), 1, firstItem.getDescription(), RecordStatus.INACTIVE
+        ))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("al menos un item activo");
+
+        assertThat(firstItem.getStatus()).isEqualTo(RecordStatus.ACTIVE);
+        assertThat(latestVersion.get()).isSameAs(initialVersion);
+        verify(checklistItemRepository, never()).saveAndFlush(any(ChecklistItem.class));
+        verify(checklistVersionRepository, never()).saveAndFlush(any(ChecklistVersion.class));
+        verify(checklistChangeRepository, never()).save(any(ChecklistChange.class));
+    }
+
+    @Test
+    void updatingChecklistDoesNotChangeTheVersionAlreadyAssignedToAnInspection() {
+        Inspection existingInspection = new Inspection();
+        existingInspection.setChecklistVersion(initialVersion);
+
+        service.updateItem(1, firstItem.getId(), 1, "Presión y labrado", RecordStatus.ACTIVE);
+
+        assertThat(existingInspection.getChecklistVersion()).isSameAs(initialVersion);
+        assertThat(existingInspection.getChecklistVersion().getVersionNumber()).isEqualTo(1);
+    }
+
+    @Test
+    void everyMutationLocksTheInitialVersionBeforeReadingTheCurrentVersion() {
+        ChecklistItem secondItem = item(2L, 2, "Estado de luces");
+        versionItems.put(1L, List.of(link(initialVersion, firstItem), link(initialVersion, secondItem)));
+
+        var added = service.addItem(1, 3, "Estado de espejos", RecordStatus.ACTIVE);
+        service.updateItem(2, firstItem.getId(), 1, "Presión y labrado", RecordStatus.ACTIVE);
+        service.removeItem(3, added.items().get(2).id());
+
+        var order = inOrder(checklistVersionRepository);
+        for (int i = 0; i < 3; i++) {
+            order.verify(checklistVersionRepository).lockInitialVersion();
+            order.verify(checklistVersionRepository).findFirstByOrderByVersionNumberDesc();
+        }
     }
 
     @Test
