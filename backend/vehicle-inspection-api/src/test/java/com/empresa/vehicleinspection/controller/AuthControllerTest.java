@@ -586,6 +586,8 @@ class AuthControllerTest {
         user.setEmail(email);
         user.setRole(role);
         user.setStatus(status);
+        // Existing test fixture with permanent password; first-login tests set true explicitly.
+        user.setMustChangePassword(false);
         return user;
     }
 }

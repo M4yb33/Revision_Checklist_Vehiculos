@@ -31,6 +31,7 @@ class _SplashScreenState extends State<SplashScreen>
   bool _animationStarted = false;
   bool _animationCompleted = false;
   bool _navigated = false;
+  bool _assetsPrecached = false;
 
   @override
   void initState() {
@@ -60,6 +61,15 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_assetsPrecached) {
+      _assetsPrecached = true;
+      // Preload institutional emblem before the reveal phase (0.34) so slower
+      // devices/renderers never show an empty container during the animation.
+      precacheImage(
+        const AssetImage(EmapaLogoBadge.emblemAssetPath),
+        context,
+      ).catchError((_) {});
+    }
     _startAnimationIfNeeded();
   }
 
@@ -128,7 +138,16 @@ class _SplashScreenState extends State<SplashScreen>
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 520;
-            final logoHeight = compact ? 84.0 : 104.0;
+            final availableWidth =
+                math.max(180.0, constraints.maxWidth - 48.0);
+            final stageWidth = math
+                .min(availableWidth, compact ? 220.0 : 280.0)
+                .clamp(180.0, 280.0);
+            final stageHeight =
+                (constraints.maxHeight * (compact ? 0.30 : 0.28))
+                    .clamp(150.0, 220.0);
+            final logoHeight =
+                (stageHeight * 0.50).clamp(76.0, 108.0);
 
             return Center(
               child: Padding(
@@ -147,7 +166,7 @@ class _SplashScreenState extends State<SplashScreen>
                     final rippleProgress =
                         Curves.easeOutCubic.transform(_interval(t, 0.28, 0.64));
 
-                    // Phase 3–4: progressive circular reveal of Emapa.png (0.34 -> 0.74)
+                    // Phase 3–4: progressive reveal of Emapa.png (0.34 -> 0.74)
                     final revealT =
                         Curves.easeOutCubic.transform(_interval(t, 0.34, 0.74));
                     final logoOpacity =
@@ -157,17 +176,38 @@ class _SplashScreenState extends State<SplashScreen>
                     // Phase 5: smooth upward lift toward login header position (0.72 -> 0.96)
                     final liftT =
                         Curves.easeOutCubic.transform(_interval(t, 0.72, 0.96));
-                    final liftOffsetY = -(compact ? 14.0 : 22.0) * liftT;
+                    final liftOffsetY = -(stageHeight * 0.10) * liftT;
 
                     final statusOpacity =
                         Curves.easeOut.transform(_interval(t, 0.74, 0.98));
+
+                    final logoHero = Hero(
+                      tag: EmapaLogoBadge.heroTag,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: EmapaLogoBadge(
+                          key: const Key('splash_primary_logo'),
+                          height: logoHeight,
+                        ),
+                      ),
+                    );
+
+                    final revealedLogo = revealT >= 0.99
+                        ? logoHero
+                        : ClipPath(
+                            key: const Key('splash_reveal_clip'),
+                            clipper: _CircularRevealPathClipper(
+                              fraction: revealT,
+                            ),
+                            child: logoHero,
+                          );
 
                     return Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         SizedBox(
-                          width: 240,
-                          height: compact ? 168 : 210,
+                          width: stageWidth,
+                          height: stageHeight,
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
@@ -186,23 +226,7 @@ class _SplashScreenState extends State<SplashScreen>
                                   opacity: logoOpacity,
                                   child: Transform.scale(
                                     scale: logoScale,
-                                    child: ClipOval(
-                                      clipper: _CircularRevealClipper(
-                                        fraction: revealT,
-                                      ),
-                                      child: Hero(
-                                        tag: EmapaLogoBadge.heroTag,
-                                        child: Material(
-                                          type: MaterialType.transparency,
-                                          child: EmapaLogoBadge(
-                                            key: const Key(
-                                              'splash_primary_logo',
-                                            ),
-                                            height: logoHeight,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
+                                    child: revealedLogo,
                                   ),
                                 ),
                               ),
@@ -271,25 +295,28 @@ class _SplashScreenState extends State<SplashScreen>
   }
 }
 
-class _CircularRevealClipper extends CustomClipper<Rect> {
-  const _CircularRevealClipper({required this.fraction});
+class _CircularRevealPathClipper extends CustomClipper<Path> {
+  const _CircularRevealPathClipper({required this.fraction});
 
   final double fraction;
 
   @override
-  Rect getClip(Size size) {
+  Path getClip(Size size) {
     if (fraction >= 0.99) {
-      return Rect.fromLTWH(0, 0, size.width, size.height);
+      return Path()..addRect(Offset.zero & size);
+    }
+    if (fraction <= 0.01) {
+      return Path();
     }
     final center = Offset(size.width / 2, size.height / 2);
     final maxRadius =
         math.sqrt(size.width * size.width + size.height * size.height) * 0.55;
     final radius = maxRadius * fraction;
-    return Rect.fromCircle(center: center, radius: radius);
+    return Path()..addOval(Rect.fromCircle(center: center, radius: radius));
   }
 
   @override
-  bool shouldReclip(covariant _CircularRevealClipper oldClipper) {
+  bool shouldReclip(covariant _CircularRevealPathClipper oldClipper) {
     return oldClipper.fraction != fraction;
   }
 }
@@ -311,8 +338,9 @@ class _WaterDropRipplePainter extends CustomPainter {
     final impactY = size.height / 2;
 
     if (dropOpacity > 0.01) {
-      final dropY = 12 + (impactY - 12) * dropProgress;
-      const baseRadius = 8.0;
+      final startY = (size.height * 0.06).clamp(8.0, 16.0);
+      final dropY = startY + (impactY - startY) * dropProgress;
+      final baseRadius = (size.height * 0.042).clamp(6.5, 9.5);
       final stretch = 1.0 + (0.28 * dropProgress);
 
       final dropPath = Path()
@@ -340,8 +368,8 @@ class _WaterDropRipplePainter extends CustomPainter {
         ..color = Colors.white.withValues(alpha: dropOpacity * 0.55)
         ..style = PaintingStyle.fill;
       canvas.drawCircle(
-        Offset(centerX - 2.2, dropY + 0.5),
-        2.0,
+        Offset(centerX - baseRadius * 0.27, dropY + baseRadius * 0.06),
+        baseRadius * 0.25,
         highlightPaint,
       );
     }

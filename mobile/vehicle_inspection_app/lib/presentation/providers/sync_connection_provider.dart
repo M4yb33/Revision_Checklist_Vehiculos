@@ -16,8 +16,11 @@ enum ConnectionSyncStatus {
   syncError,
 }
 
-/// Tracks real backend reachability (not merely Wi-Fi presence) and pending
-/// local operations in SQLite `sync_queue`.
+/// Tracks real backend availability and pending local `sync_queue` operations.
+///
+/// Probing the backend (instead of checking only Wi-Fi/network interface state)
+/// ensures both internet loss and an unreachable API server are detected.
+/// Network errors transition the banner to `offline` without closing the session.
 class SyncConnectionProvider extends ChangeNotifier {
   SyncConnectionProvider({
     required PendingSyncCounter pendingSyncCounter,
@@ -136,6 +139,11 @@ class SyncConnectionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Updates connection state on reachability changes.
+  ///
+  /// When recovering from an unreachable state, briefly shows `reconnected`
+  /// ("Conexión restablecida") for [_reconnectedDuration] before settling into
+  /// either `pendingSync` or hidden `connected`.
   void _applyReachabilityTransition(bool wasReachable, bool isNowReachable) {
     if (!wasReachable && isNowReachable && _status != ConnectionSyncStatus.syncing) {
       _reconnectedTimer?.cancel();

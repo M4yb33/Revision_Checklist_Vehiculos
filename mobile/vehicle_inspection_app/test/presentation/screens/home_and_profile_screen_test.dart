@@ -1,12 +1,16 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vehicle_inspection_app/app/routes/app_routes.dart';
 import 'package:vehicle_inspection_app/core/network/api_error.dart';
 import 'package:vehicle_inspection_app/core/network/api_exception.dart';
+import 'package:vehicle_inspection_app/core/storage/secure_token_storage.dart';
 import 'package:vehicle_inspection_app/core/sync/pending_sync_counter.dart';
 import 'package:vehicle_inspection_app/core/sync/sync_queue_item.dart';
 import 'package:vehicle_inspection_app/core/sync/sync_status.dart';
+import 'package:vehicle_inspection_app/data/datasources/local/auth_local_datasource.dart';
 import 'package:vehicle_inspection_app/database/app_database.dart';
 import 'package:vehicle_inspection_app/database/daos/sync_queue_dao.dart';
 import 'package:vehicle_inspection_app/domain/entities/auth_session.dart';
@@ -15,6 +19,15 @@ import 'package:vehicle_inspection_app/domain/repositories/auth_repository.dart'
 import 'package:vehicle_inspection_app/main.dart';
 import 'package:vehicle_inspection_app/presentation/providers/auth_provider.dart';
 import 'package:vehicle_inspection_app/presentation/providers/sync_connection_provider.dart';
+
+String _validHomeJwt() {
+  final header = base64Url.encode(utf8.encode('{"alg":"HS256","typ":"JWT"}')).replaceAll('=', '');
+  final exp = DateTime.now().toUtc().add(const Duration(hours: 8)).millisecondsSinceEpoch ~/ 1000;
+  final payload = base64Url
+      .encode(utf8.encode('{"sub":"0100000017","uid":1,"role":"INSPECTOR","exp":$exp}'))
+      .replaceAll('=', '');
+  return '$header.$payload.sig';
+}
 
 InspectorProfile _inspector({bool mustChangePassword = false}) {
   return InspectorProfile(
@@ -42,6 +55,9 @@ class _FakeHomeRepository implements AuthRepository {
 
   @override
   Future<bool> hasStoredToken() async => true;
+
+  @override
+  Future<String?> getStoredToken() async => _validHomeJwt();
 
   @override
   Future<InspectorProfile?> getCachedProfile() async =>
@@ -95,9 +111,13 @@ void main() {
   sqfliteFfiInit();
 
   test(
-      'new Flutter process starts unauthenticated without restoring previous session',
+      'default AuthProvider starts unauthenticated when no JWT is stored',
       () async {
-    final provider = createDefaultAuthProvider();
+    final storage = MemoryTokenStorage();
+    final provider = createDefaultAuthProvider(
+      tokenStorage: storage,
+      localDataSource: InMemoryAuthLocalDataSource(tokenStorage: storage),
+    );
     await provider.initialize();
     expect(provider.status, AuthStatus.unauthenticated);
     expect(provider.profile, isNull);

@@ -27,6 +27,12 @@ abstract interface class AuthLocalDataSource {
   Future<void> clearAuthData();
 }
 
+/// Default local auth store that separates sensitive and non-sensitive data:
+/// - JWT access token -> [TokenStorage] (encrypted platform storage).
+/// - Inspector profile -> [SharedPreferences] (non-sensitive display cache for
+///   offline startup).
+///
+/// Never stores passwords and never modifies SQLite tables or `sync_queue`.
 class AuthLocalDataSourceImpl implements AuthLocalDataSource {
   AuthLocalDataSourceImpl({
     required TokenStorage tokenStorage,
@@ -102,6 +108,10 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
     await saveCachedProfile(updated);
   }
 
+  /// Removes only authentication data (JWT and cached profile).
+  ///
+  /// Operational SQLite data and pending `sync_queue` items are preserved so
+  /// offline work is never lost on logout or session expiration.
   @override
   Future<void> clearAuthData() async {
     await _tokenStorage.deleteToken();
@@ -110,11 +120,10 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
   }
 }
 
-/// Strictly volatile in-memory authentication store used for strict session policy.
+/// In-memory authentication store used by unit/widget tests and strict-session
+/// scenarios where persistence across restarts is intentionally disabled.
 ///
-/// Keeps both the JWT (via [MemoryTokenStorage]) and the active inspector profile
-/// exclusively in RAM. Never persists credentials, tokens, or profiles to disk,
-/// and never touches SQLite or `sync_queue`.
+/// Keeps both the JWT and profile in RAM and never touches SQLite or `sync_queue`.
 class InMemoryAuthLocalDataSource implements AuthLocalDataSource {
   InMemoryAuthLocalDataSource({required TokenStorage tokenStorage})
       : _tokenStorage = tokenStorage;
@@ -158,6 +167,10 @@ class InMemoryAuthLocalDataSource implements AuthLocalDataSource {
     );
   }
 
+  /// Removes only authentication data (JWT and cached profile).
+  ///
+  /// Operational SQLite data and pending `sync_queue` items are preserved so
+  /// offline work is never lost on logout or session expiration.
   @override
   Future<void> clearAuthData() async {
     await _tokenStorage.deleteToken();

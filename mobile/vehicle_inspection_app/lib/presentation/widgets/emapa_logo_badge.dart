@@ -50,6 +50,8 @@ class EmapaLogoBadge extends StatelessWidget {
           width: size,
           height: size,
           fit: BoxFit.cover,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium,
           semanticLabel: 'Logotipo circular institucional de EMAPA',
           errorBuilder: (_, _, _) => Center(
             child: Text(
@@ -80,6 +82,8 @@ class EmapaLogoBadge extends StatelessWidget {
         assetPath,
         height: height,
         fit: BoxFit.contain,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
         semanticLabel: horizontal
             ? 'Banner institucional de EMAPA'
             : 'Logotipo institucional de EMAPA',

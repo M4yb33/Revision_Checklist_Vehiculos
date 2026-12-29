@@ -31,6 +31,9 @@ class _FakePasswordRepository implements AuthRepository {
   Future<bool> hasStoredToken() async => true;
 
   @override
+  Future<String?> getStoredToken() async => null;
+
+  @override
   Future<InspectorProfile> getCurrentProfile() async =>
       _profile(mustChangePassword: true);
 

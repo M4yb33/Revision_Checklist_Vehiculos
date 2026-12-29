@@ -32,4 +32,7 @@ abstract interface class AuthRepository {
 
   /// Reports whether a JWT access token is currently stored on the device.
   Future<bool> hasStoredToken();
+
+  /// Returns the stored JWT access token, or `null` if none is saved.
+  Future<String?> getStoredToken();
 }

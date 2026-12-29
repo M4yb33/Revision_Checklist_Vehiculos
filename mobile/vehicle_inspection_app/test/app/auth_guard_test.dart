@@ -1,17 +1,30 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vehicle_inspection_app/app/routes/app_routes.dart';
 import 'package:vehicle_inspection_app/core/network/api_error.dart';
 import 'package:vehicle_inspection_app/core/network/api_exception.dart';
+import 'package:vehicle_inspection_app/core/storage/secure_token_storage.dart';
 import 'package:vehicle_inspection_app/core/sync/pending_sync_counter.dart';
+import 'package:vehicle_inspection_app/data/datasources/local/auth_local_datasource.dart';
 import 'package:vehicle_inspection_app/domain/entities/auth_session.dart';
 import 'package:vehicle_inspection_app/domain/entities/inspector_profile.dart';
 import 'package:vehicle_inspection_app/domain/repositories/auth_repository.dart';
 import 'package:vehicle_inspection_app/main.dart';
 import 'package:vehicle_inspection_app/presentation/providers/auth_provider.dart';
 
-InspectorProfile _validInspector() {
-  return const InspectorProfile(
+String _buildTestJwt(DateTime expiresAtUtc) {
+  final header = base64Url.encode(utf8.encode('{"alg":"HS256","typ":"JWT"}')).replaceAll('=', '');
+  final exp = expiresAtUtc.toUtc().millisecondsSinceEpoch ~/ 1000;
+  final payload = base64Url
+      .encode(utf8.encode('{"sub":"0100000025","uid":2,"role":"INSPECTOR","exp":$exp}'))
+      .replaceAll('=', '');
+  return '$header.$payload.sig';
+}
+
+InspectorProfile _validInspector({bool mustChangePassword = false}) {
+  return InspectorProfile(
     id: 2,
     identification: '0100000025',
     firstName: 'María Fernanda',
@@ -20,19 +33,25 @@ InspectorProfile _validInspector() {
     phone: '0994445566',
     role: 'INSPECTOR',
     active: true,
-    mustChangePassword: false,
+    mustChangePassword: mustChangePassword,
   );
 }
 
 class _AuthFlowRepository implements AuthRepository {
   bool simulateNetworkError = false;
+  String? storedJwt;
+  InspectorProfile? cachedProfile;
+  InspectorProfile? remoteProfile;
   int logoutCalls = 0;
 
   @override
-  Future<bool> hasStoredToken() async => false;
+  Future<bool> hasStoredToken() async => storedJwt != null;
 
   @override
-  Future<InspectorProfile?> getCachedProfile() async => null;
+  Future<String?> getStoredToken() async => storedJwt;
+
+  @override
+  Future<InspectorProfile?> getCachedProfile() async => cachedProfile;
 
   @override
   Future<InspectorProfile> getCurrentProfile() async {
@@ -46,7 +65,7 @@ class _AuthFlowRepository implements AuthRepository {
         ),
       );
     }
-    return _validInspector();
+    return remoteProfile ?? _validInspector();
   }
 
   @override
@@ -54,9 +73,14 @@ class _AuthFlowRepository implements AuthRepository {
     required String identification,
     required String password,
   }) async {
+    final profile = remoteProfile ?? _validInspector();
+    storedJwt = _buildTestJwt(DateTime.now().toUtc().add(const Duration(hours: 12)));
+    cachedProfile = profile;
     return AuthSession(
-      profile: _validInspector(),
-      status: AuthSessionStatus.authenticated,
+      profile: profile,
+      status: profile.mustChangePassword
+          ? AuthSessionStatus.passwordChangeRequired
+          : AuthSessionStatus.authenticated,
       expiresInSeconds: 43200,
     );
   }
@@ -78,13 +102,23 @@ class _AuthFlowRepository implements AuthRepository {
   @override
   Future<void> logoutLocal() async {
     logoutCalls++;
+    storedJwt = null;
+    cachedProfile = null;
   }
+}
+
+AuthProvider _createIsolatedDefaultProvider() {
+  final storage = MemoryTokenStorage();
+  return createDefaultAuthProvider(
+    tokenStorage: storage,
+    localDataSource: InMemoryAuthLocalDataSource(tokenStorage: storage),
+  );
 }
 
 void main() {
   testWidgets('cold start without session lands on Login and never shows Hola, Revisor',
       (tester) async {
-    final provider = createDefaultAuthProvider();
+    final provider = _createIsolatedDefaultProvider();
 
     await tester.pumpWidget(
       VehicleInspectionApp(
@@ -103,7 +137,7 @@ void main() {
 
   testWidgets('direct access to /home without session is blocked and redirects to Login',
       (tester) async {
-    final provider = createDefaultAuthProvider();
+    final provider = _createIsolatedDefaultProvider();
 
     await tester.pumpWidget(
       VehicleInspectionApp(
@@ -123,7 +157,7 @@ void main() {
 
   testWidgets('direct access to /inspections (Revisiones) without session is blocked',
       (tester) async {
-    final provider = createDefaultAuthProvider();
+    final provider = _createIsolatedDefaultProvider();
 
     await tester.pumpWidget(
       VehicleInspectionApp(
@@ -142,7 +176,7 @@ void main() {
 
   testWidgets('direct access to /profile (Perfil) without session is blocked',
       (tester) async {
-    final provider = createDefaultAuthProvider();
+    final provider = _createIsolatedDefaultProvider();
 
     await tester.pumpWidget(
       VehicleInspectionApp(
@@ -220,10 +254,105 @@ void main() {
     expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
     expect(find.textContaining('Hola,'), findsNothing);
 
-    // 6. Restarting Flutter process (new default AuthProvider) starts unauthenticated
+    // 6. Restarting Flutter process (new default AuthProvider) starts unauthenticated until restoration
     final restartedProvider = createDefaultAuthProvider();
-    expect(restartedProvider.status, AuthStatus.unauthenticated);
+    expect(restartedProvider.status, AuthStatus.initial);
     expect(restartedProvider.isAuthenticated, isFalse);
     restartedProvider.dispose();
+  });
+
+  testWidgets('reopening app with valid JWT online restores Home via Splash without Login',
+      (tester) async {
+    final repo = _AuthFlowRepository()
+      ..storedJwt = _buildTestJwt(DateTime.now().toUtc().add(const Duration(hours: 8)))
+      ..cachedProfile = _validInspector();
+    final provider = AuthProvider(repository: repo);
+
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: provider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+        connectivityProbeInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(provider.status, AuthStatus.authenticated);
+    expect(find.text('Hola, María Fernanda'), findsOneWidget);
+    expect(find.byKey(const Key('login_submit_button')), findsNothing);
+    provider.dispose();
+  });
+
+  testWidgets(
+      'reopening app offline with valid JWT and cached profile enters offlineLimited and reads local pending count',
+      (tester) async {
+    final repo = _AuthFlowRepository()
+      ..storedJwt = _buildTestJwt(DateTime.now().toUtc().add(const Duration(hours: 8)))
+      ..cachedProfile = _validInspector()
+      ..simulateNetworkError = true;
+    final provider = AuthProvider(repository: repo);
+
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: provider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 3),
+        connectivityProbeInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(provider.status, AuthStatus.offlineLimited);
+    expect(provider.isAuthenticated, isTrue);
+    expect(find.text('Hola, María Fernanda'), findsOneWidget);
+    expect(find.textContaining('3'), findsWidgets);
+    expect(find.byKey(const Key('login_submit_button')), findsNothing);
+    provider.dispose();
+  });
+
+  testWidgets('reopening app offline with expired JWT deletes token and redirects to Login',
+      (tester) async {
+    final repo = _AuthFlowRepository()
+      ..storedJwt = _buildTestJwt(DateTime.now().toUtc().subtract(const Duration(minutes: 10)))
+      ..cachedProfile = _validInspector()
+      ..simulateNetworkError = true;
+    final provider = AuthProvider(repository: repo);
+
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: provider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 2),
+        connectivityProbeInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(provider.status, AuthStatus.unauthenticated);
+    expect(repo.logoutCalls, 1);
+    expect(repo.storedJwt, isNull);
+    expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
+    expect(find.textContaining('Hola,'), findsNothing);
+    provider.dispose();
+  });
+
+  testWidgets('reopening app with valid JWT and mustChangePassword=true redirects to ChangePassword',
+      (tester) async {
+    final repo = _AuthFlowRepository()
+      ..storedJwt = _buildTestJwt(DateTime.now().toUtc().add(const Duration(hours: 8)))
+      ..remoteProfile = _validInspector(mustChangePassword: true);
+    final provider = AuthProvider(repository: repo);
+
+    await tester.pumpWidget(
+      VehicleInspectionApp(
+        authProvider: provider,
+        pendingSyncCounter: PendingSyncCounter(loader: () async => 0),
+        connectivityProbeInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(provider.status, AuthStatus.passwordChangeRequired);
+    expect(find.byKey(const Key('change_password_submit_button')), findsOneWidget);
+    expect(find.textContaining('Hola,'), findsNothing);
+    provider.dispose();
   });
 }

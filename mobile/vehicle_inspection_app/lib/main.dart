@@ -18,14 +18,23 @@ void main() {
   runApp(const VehicleInspectionApp());
 }
 
-/// Builds the default production [AuthProvider] with in-memory session storage.
-///
-/// Every new process launch starts unauthenticated (no persisted JWT or
-/// passwords on disk), while an active session remains alive across background
-/// transitions until the 12-hour JWT expires (HTTP 401) or the user logs out.
-AuthProvider createDefaultAuthProvider({TokenStorage? tokenStorage}) {
+/// Default production [TokenStorage] backed by `flutter_secure_storage`
+/// (Android Keystore / iOS Keychain). Never stores passwords.
+TokenStorage createDefaultTokenStorage() => SecureTokenStorage();
+
+/// Builds the default production [AuthProvider] wired to [SecureTokenStorage]
+/// and [AuthLocalDataSourceImpl] so valid JWT sessions restore across restarts
+/// (online and offline) while enforcing local `exp` expiration and backend 401s.
+AuthProvider createDefaultAuthProvider({
+  TokenStorage? tokenStorage,
+  AuthLocalDataSource? localDataSource,
+  DateTime Function()? clock,
+  bool strictSession = false,
+}) {
   AuthProvider? authProvider;
-  final storage = tokenStorage ?? MemoryTokenStorage();
+  final storage = tokenStorage ?? createDefaultTokenStorage();
+  final local =
+      localDataSource ?? AuthLocalDataSourceImpl(tokenStorage: storage);
   final apiClient = ApiClient(
     tokenStorage: storage,
     onUnauthorized: () => authProvider?.handleUnauthorized(),
@@ -33,15 +42,19 @@ AuthProvider createDefaultAuthProvider({TokenStorage? tokenStorage}) {
   );
   final repository = AuthRepositoryImpl(
     remoteDataSource: AuthRemoteDataSourceImpl(apiClient: apiClient),
-    localDataSource: InMemoryAuthLocalDataSource(tokenStorage: storage),
+    localDataSource: local,
+    clock: clock,
   );
   authProvider = AuthProvider(
     repository: repository,
-    strictSession: true,
+    strictSession: strictSession,
+    clock: clock,
   );
   return authProvider;
 }
 
+/// Root application widget that wires global providers, route protection,
+/// lifecycle-aware session expiration checks, and the top [GlobalStatusBar].
 class VehicleInspectionApp extends StatefulWidget {
   const VehicleInspectionApp({
     super.key,
@@ -57,7 +70,7 @@ class VehicleInspectionApp extends StatefulWidget {
   final SyncConnectionProvider? syncConnectionProvider;
   final String initialRoute;
 
-  /// Interval for lightweight backend reachability probes while authenticated.
+  /// Interval for lightweight backend reachability & expiration probes while authenticated.
   /// Pass `null` in tests that do not need periodic background polling.
   final Duration? connectivityProbeInterval;
 
@@ -138,16 +151,23 @@ class _VehicleInspectionAppState extends State<VehicleInspectionApp>
     }
   }
 
+  /// Stops periodic backend polling while backgrounded/hidden to avoid wasted
+  /// requests. On resume, checks local JWT `exp` immediately without forcing
+  /// logout if the token is still valid, then resumes polling.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Session stays alive across background/inactive transitions while the
-    // 12-hour JWT remains valid. Only pause/resume background network probes.
+    // Preserve active session across background transitions while the JWT is
+    // still valid; verify local expiration immediately on resume.
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _syncConnectionProvider.stopMonitoring();
     } else if (state == AppLifecycleState.resumed) {
       if (_hasActiveSession) {
-        _startConnectivityMonitoring();
+        _authProvider.checkSessionExpiration().then((expired) {
+          if (!expired && mounted && _hasActiveSession) {
+            _startConnectivityMonitoring();
+          }
+        });
       }
     }
   }
@@ -177,13 +197,15 @@ class _VehicleInspectionAppState extends State<VehicleInspectionApp>
         theme: AppTheme.light,
         initialRoute: widget.initialRoute,
         onGenerateInitialRoutes: (routeName) {
-          // On cold start or browser reload (e.g. #/home, #/profile, #/inspections),
-          // never allow a protected route to mount without an active in-memory session.
-          final targetRoute = (!AppRoutes.isPublicRoute(routeName) &&
-                  !_authProvider.isAuthenticated &&
-                  !_authProvider.requiresPasswordChange)
-              ? AppRoutes.login
-              : routeName;
+          // Never allow a protected route to render before authentication is verified.
+          String targetRoute = routeName;
+          if (!AppRoutes.isPublicRoute(routeName) &&
+              !_authProvider.isAuthenticated &&
+              !_authProvider.requiresPasswordChange) {
+            targetRoute = _authProvider.status == AuthStatus.initial
+                ? AppRoutes.splash
+                : AppRoutes.login;
+          }
           return [
             AppRoutes.onGenerateRoute(RouteSettings(name: targetRoute)),
           ];

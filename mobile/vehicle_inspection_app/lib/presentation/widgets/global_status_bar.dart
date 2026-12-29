@@ -6,11 +6,12 @@ import '../../app/theme/app_theme.dart';
 import '../providers/auth_provider.dart';
 import '../providers/sync_connection_provider.dart';
 
-/// Conditional top connection and synchronization status strip.
+/// Conditional top banner for backend connectivity and synchronization status.
 ///
-/// Remains completely hidden when online with zero pending items; appears only
-/// on offline state, pending sync operations, active sync, sync error, or for
-/// 2 seconds after connectivity is restored ("Conexión restablecida").
+/// Hidden on public screens (Splash/Login/ChangePassword) and when online with
+/// zero pending `sync_queue` items. Displays a clear Spanish status strip when
+/// offline, when pending items exist, while syncing, on sync error, or for
+/// 2 seconds after connectivity returns ("Conexión restablecida").
 class GlobalStatusBar extends StatelessWidget {
   const GlobalStatusBar({super.key, this.onTapSync});
 

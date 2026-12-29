@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/utils/jwt_expiration_decoder.dart';
 import '../../domain/entities/auth_session.dart';
 import '../../domain/entities/inspector_profile.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -17,12 +18,23 @@ enum AuthStatus {
 }
 
 /// Centralized authentication state manager backed by [AuthRepository].
+///
+/// Key design rules:
+/// - Restores valid sessions on startup from secure storage and validates them
+///   against `GET /api/v1/auth/me` when online.
+/// - Differentiates an expired JWT (always logs out, even offline) from a
+///   temporary network loss (keeps active session or enters `offlineLimited`).
+/// - Blocks Home when `mustChangePassword == true` (online and offline) until
+///   the backend confirms the password change and issues a fresh JWT.
+/// - Preserves SQLite inspections and `sync_queue` across logout and 401s.
 class AuthProvider extends ChangeNotifier {
   AuthProvider({
     required AuthRepository repository,
     bool strictSession = false,
+    DateTime Function()? clock,
   })  : _repository = repository,
         _strictSession = strictSession,
+        _clock = clock ?? DateTime.now,
         _status =
             strictSession ? AuthStatus.unauthenticated : AuthStatus.initial;
 
@@ -36,10 +48,12 @@ class AuthProvider extends ChangeNotifier {
 
   final AuthRepository _repository;
   final bool _strictSession;
+  final DateTime Function() _clock;
 
   AuthStatus _status;
   InspectorProfile? _profile;
   AuthSession? _session;
+  DateTime? _tokenExpiresAtUtc;
   String? _errorMessage;
   bool _isBusy = false;
   Future<void>? _logoutFuture;
@@ -47,6 +61,7 @@ class AuthProvider extends ChangeNotifier {
   AuthStatus get status => _status;
   InspectorProfile? get profile => _profile;
   AuthSession? get session => _session;
+  DateTime? get tokenExpiresAtUtc => _tokenExpiresAtUtc;
   String? get errorMessage => _errorMessage;
   bool get isBusy => _isBusy;
 
@@ -60,8 +75,12 @@ class AuthProvider extends ChangeNotifier {
 
   /// Initializes session state on app startup.
   ///
-  /// When [strictSession] is enabled, any previous in-memory token is discarded
-  /// and the user must always authenticate again (no automatic offline restore).
+  /// 1. Reads the securely stored JWT.
+  /// 2. Checks local `exp` validity in UTC (rejecting & deleting expired tokens
+  ///    even when offline).
+  /// 3. Validates against `GET /api/v1/auth/me` when online.
+  /// 4. Restores `offlineLimited` only on genuine network errors when a valid
+  ///    non-expired JWT and cached profile (with `mustChangePassword == false`) exist.
   Future<void> initialize() async {
     _status = AuthStatus.loading;
     _errorMessage = null;
@@ -73,17 +92,31 @@ class AuthProvider extends ChangeNotifier {
       return;
     }
 
-    final hasToken = await _repository.hasStoredToken();
-    if (!hasToken) {
-      _setUnauthenticated();
-      return;
+    final token = await _readStoredTokenSafely();
+    if (token == null || token.isEmpty) {
+      final hasToken = await _repository.hasStoredToken();
+      if (!hasToken) {
+        _setUnauthenticated();
+        return;
+      }
+      // Fallback for test stubs that override only hasStoredToken() without returning a JWT string.
+      _tokenExpiresAtUtc = null;
+    } else {
+      final expiresAtUtc = JwtExpirationDecoder.extractExpirationUtc(token);
+      if (expiresAtUtc == null ||
+          JwtExpirationDecoder.isExpired(token, now: _clock())) {
+        await _repository.logoutLocal();
+        _setUnauthenticated(message: _sessionExpiredMessage);
+        return;
+      }
+      _tokenExpiresAtUtc = expiresAtUtc;
     }
 
     try {
       final liveProfile = await _repository.getCurrentProfile();
       _applyOnlineProfile(liveProfile);
     } on ApiException catch (e) {
-      await _handleRestoreApiException(e);
+      await _handleRestoreApiException(e, storedToken: token);
     } catch (_) {
       // Never interpret unexpected/configuration errors as offline connectivity.
       _setUnauthenticated(message: _unexpectedErrorMessage);
@@ -104,6 +137,7 @@ class AuthProvider extends ChangeNotifier {
         identification: identification,
         password: password,
       );
+      await _syncTokenExpirationFromStorage(fallback: session.expiresAt);
       _applySession(session);
       return true;
     } on ApiException catch (e) {
@@ -111,12 +145,14 @@ class AuthProvider extends ChangeNotifier {
       _status = AuthStatus.unauthenticated;
       _profile = null;
       _session = null;
+      _tokenExpiresAtUtc = null;
       return false;
     } catch (_) {
       _errorMessage = _unexpectedErrorMessage;
       _status = AuthStatus.unauthenticated;
       _profile = null;
       _session = null;
+      _tokenExpiresAtUtc = null;
       return false;
     } finally {
       _isBusy = false;
@@ -126,6 +162,10 @@ class AuthProvider extends ChangeNotifier {
 
   /// Refreshes the authenticated inspector profile from PostgreSQL.
   Future<bool> refreshProfile() async {
+    if (await checkSessionExpiration()) {
+      return false;
+    }
+
     _isBusy = true;
     _errorMessage = null;
     notifyListeners();
@@ -168,14 +208,13 @@ class AuthProvider extends ChangeNotifier {
         currentPassword: currentPassword,
         newPassword: newPassword,
       );
+      await _syncTokenExpirationFromStorage(fallback: updatedSession.expiresAt);
       _applySession(updatedSession, notify: false);
       return !updatedSession.requiresPasswordChange;
     } on ApiException catch (e) {
       if (e.status == 401) {
         await handleUnauthorized(message: e.message);
       } else {
-        // Keep current session state on HTTP 400 (e.g. INVALID_CURRENT_PASSWORD,
-        // VALIDATION_ERROR) or network errors so the user can fix the form.
         _errorMessage = e.message;
       }
       return false;
@@ -193,6 +232,10 @@ class AuthProvider extends ChangeNotifier {
     required String email,
     String? phone,
   }) async {
+    if (await checkSessionExpiration()) {
+      return false;
+    }
+
     _isBusy = true;
     _errorMessage = null;
     notifyListeners();
@@ -223,22 +266,55 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Synchronously invalidates the active in-memory session when the app leaves
-  /// the foreground so no protected screen can remain visible on resume.
+  /// Checks whether the active session's JWT has expired locally (UTC comparison),
+  /// including during offline usage or upon returning from background.
   ///
-  /// Preserves all SQLite operational tables and `sync_queue`.
+  /// When expired, removes the token from secure storage, clears auth state,
+  /// preserves SQLite operational data, and returns `true`.
+  Future<bool> checkSessionExpiration() async {
+    if (!isAuthenticated && !requiresPasswordChange) {
+      return false;
+    }
+
+    final nowUtc = _clock().toUtc();
+    DateTime? expiresAtUtc = _tokenExpiresAtUtc ?? _session?.expiresAt?.toUtc();
+
+    if (expiresAtUtc == null) {
+      final token = await _readStoredTokenSafely();
+      if (token != null && token.isNotEmpty) {
+        expiresAtUtc = JwtExpirationDecoder.extractExpirationUtc(token);
+        _tokenExpiresAtUtc = expiresAtUtc;
+        if (expiresAtUtc == null) {
+          await logout(message: _sessionExpiredMessage);
+          return true;
+        }
+      }
+    }
+
+    if (expiresAtUtc != null && !nowUtc.isBefore(expiresAtUtc)) {
+      await logout(message: _sessionExpiredMessage);
+      return true;
+    }
+
+    return false;
+  }
+
+  /// Synchronously invalidates the active session while preserving SQLite.
   Future<void> invalidateOnBackground() {
     _profile = null;
     _session = null;
+    _tokenExpiresAtUtc = null;
     _status = AuthStatus.unauthenticated;
     _errorMessage = null;
     notifyListeners();
     return logout();
   }
 
-  /// Clears local authentication data while preserving SQLite data and `sync_queue`.
+  /// Clears local authentication data (JWT in secure storage and cached profile)
+  /// while preserving SQLite tables and `sync_queue`.
   ///
-  /// Concurrent calls share the same in-flight future to prevent duplicate logouts.
+  /// Deduplicates concurrent calls (for example, parallel HTTP 401 responses)
+  /// through `_logoutFuture` so teardown runs only once.
   Future<void> logout({String? message}) {
     final inFlight = _logoutFuture;
     if (inFlight != null) {
@@ -271,6 +347,7 @@ class AuthProvider extends ChangeNotifier {
         ? AuthSession(
             profile: updatedProfile,
             status: AuthSessionStatus.passwordChangeRequired,
+            expiresAt: _tokenExpiresAtUtc,
           )
         : null;
     _status = AuthStatus.passwordChangeRequired;
@@ -286,16 +363,25 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Lightweight connectivity check against the backend while a session is active.
+  /// Lightweight connectivity and local expiration check while a session is active.
   ///
-  /// Returns `true` when the server responds (even with an HTTP error), and
-  /// `false` only on real network/timeout errors—preserving the active session.
+  /// - If the JWT expired locally (even offline), terminates the session and cleans storage.
+  /// - If the backend responds `200`, refreshes/promotes `offlineLimited` -> `authenticated`.
+  /// - If a real network error occurs while the JWT is still valid, preserves the session
+  ///   and returns `false` so the UI reflects offline mode without logging out.
   Future<bool> checkBackendReachable() async {
     if (!isAuthenticated) {
       return true;
     }
+    if (await checkSessionExpiration()) {
+      return false;
+    }
     try {
-      await _repository.getCurrentProfile();
+      final liveProfile = await _repository.getCurrentProfile();
+      if (_status == AuthStatus.offlineLimited ||
+          liveProfile.mustChangePassword) {
+        _applyOnlineProfile(liveProfile);
+      }
       return true;
     } on ApiException catch (e) {
       if (e.isNetworkError) {
@@ -313,14 +399,45 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _handleRestoreApiException(ApiException exception) async {
+  Future<String?> _readStoredTokenSafely() async {
+    try {
+      return await _repository.getStoredToken();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _syncTokenExpirationFromStorage({DateTime? fallback}) async {
+    final token = await _readStoredTokenSafely();
+    if (token != null && token.isNotEmpty) {
+      final decoded = JwtExpirationDecoder.extractExpirationUtc(token);
+      if (decoded != null) {
+        _tokenExpiresAtUtc = decoded;
+        return;
+      }
+    }
+    _tokenExpiresAtUtc = fallback?.toUtc();
+  }
+
+  Future<void> _handleRestoreApiException(
+    ApiException exception, {
+    String? storedToken,
+  }) async {
     if (exception.isNetworkError) {
+      if (storedToken != null &&
+          JwtExpirationDecoder.isExpired(storedToken, now: _clock())) {
+        await _repository.logoutLocal();
+        _setUnauthenticated(message: _sessionExpiredMessage);
+        return;
+      }
+
       final cached = await _repository.getCachedProfile();
       if (cached != null && !cached.mustChangePassword) {
         _profile = cached;
         _session = AuthSession(
           profile: cached,
           status: AuthSessionStatus.offlineLimited,
+          expiresAt: _tokenExpiresAtUtc,
         );
         _status = AuthStatus.offlineLimited;
         _errorMessage = null;
@@ -333,6 +450,7 @@ class AuthProvider extends ChangeNotifier {
         _session = AuthSession(
           profile: cached,
           status: AuthSessionStatus.passwordChangeRequired,
+          expiresAt: _tokenExpiresAtUtc,
         );
         _status = AuthStatus.passwordChangeRequired;
         _errorMessage = _offlinePasswordChangeMessage;
@@ -345,6 +463,7 @@ class AuthProvider extends ChangeNotifier {
     }
 
     if (exception.status == 401) {
+      await _repository.logoutLocal();
       _setUnauthenticated(message: exception.message);
       return;
     }
@@ -373,7 +492,7 @@ class AuthProvider extends ChangeNotifier {
       profile: profile,
       status: targetStatus,
       expiresInSeconds: _session?.expiresInSeconds,
-      expiresAt: _session?.expiresAt,
+      expiresAt: _tokenExpiresAtUtc ?? _session?.expiresAt,
     );
     _status = profile.mustChangePassword
         ? AuthStatus.passwordChangeRequired
@@ -385,7 +504,14 @@ class AuthProvider extends ChangeNotifier {
   }
 
   void _applySession(AuthSession session, {bool notify = true}) {
-    _session = session;
+    final effectiveExpiresAt = _tokenExpiresAtUtc ?? session.expiresAt?.toUtc();
+    _tokenExpiresAtUtc = effectiveExpiresAt;
+    _session = AuthSession(
+      profile: session.profile,
+      status: session.status,
+      expiresInSeconds: session.expiresInSeconds,
+      expiresAt: effectiveExpiresAt,
+    );
     _profile = session.profile;
     _status = session.requiresPasswordChange
         ? AuthStatus.passwordChangeRequired
@@ -399,6 +525,7 @@ class AuthProvider extends ChangeNotifier {
   void _setUnauthenticated({String? message}) {
     _profile = null;
     _session = null;
+    _tokenExpiresAtUtc = null;
     _status = AuthStatus.unauthenticated;
     _errorMessage = message;
     notifyListeners();

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vehicle_inspection_app/core/network/api_error.dart';
@@ -7,6 +8,15 @@ import 'package:vehicle_inspection_app/domain/entities/auth_session.dart';
 import 'package:vehicle_inspection_app/domain/entities/inspector_profile.dart';
 import 'package:vehicle_inspection_app/domain/repositories/auth_repository.dart';
 import 'package:vehicle_inspection_app/presentation/providers/auth_provider.dart';
+
+String _buildJwt(DateTime expiresAtUtc) {
+  final header = base64Url.encode(utf8.encode('{"alg":"HS256","typ":"JWT"}')).replaceAll('=', '');
+  final exp = expiresAtUtc.toUtc().millisecondsSinceEpoch ~/ 1000;
+  final payload = base64Url
+      .encode(utf8.encode('{"sub":"0100000017","uid":1,"role":"INSPECTOR","exp":$exp}'))
+      .replaceAll('=', '');
+  return '$header.$payload.sig';
+}
 
 InspectorProfile _sampleProfile({bool mustChangePassword = false}) {
   return InspectorProfile(
@@ -24,6 +34,7 @@ InspectorProfile _sampleProfile({bool mustChangePassword = false}) {
 
 class _FakeAuthRepository implements AuthRepository {
   bool storedToken = false;
+  String? storedJwt;
   InspectorProfile? cachedProfile;
   Future<InspectorProfile> Function()? onGetCurrentProfile;
   Future<AuthSession> Function(String identification, String password)? onLogin;
@@ -33,7 +44,16 @@ class _FakeAuthRepository implements AuthRepository {
   int logoutCalls = 0;
 
   @override
-  Future<bool> hasStoredToken() async => storedToken;
+  Future<bool> hasStoredToken() async => storedToken || storedJwt != null;
+
+  @override
+  Future<String?> getStoredToken() async {
+    if (storedJwt != null) return storedJwt;
+    if (storedToken) {
+      return _buildJwt(DateTime.now().toUtc().add(const Duration(hours: 12)));
+    }
+    return null;
+  }
 
   @override
   Future<InspectorProfile?> getCachedProfile() async => cachedProfile;
@@ -66,6 +86,7 @@ class _FakeAuthRepository implements AuthRepository {
     }
     final profile = _sampleProfile();
     storedToken = true;
+    storedJwt = _buildJwt(DateTime.now().toUtc().add(const Duration(hours: 12)));
     cachedProfile = profile;
     return AuthSession(
       profile: profile,
@@ -98,6 +119,7 @@ class _FakeAuthRepository implements AuthRepository {
       await onLogoutLocal!();
     }
     storedToken = false;
+    storedJwt = null;
     cachedProfile = null;
   }
 }
@@ -367,6 +389,171 @@ void main() {
       expect(strictProvider.status, AuthStatus.unauthenticated);
       expect(strictProvider.profile, isNull);
       expect(strictProvider.session, isNull);
+    });
+  });
+
+  group('JWT exp validation and offline expiration control', () {
+    test('rejects and deletes expired JWT during initialize even offline', () async {
+      final now = DateTime.utc(2026, 12, 29, 15, 0, 0);
+      var remoteCalled = false;
+      repository.storedJwt = _buildJwt(now.subtract(const Duration(minutes: 5)));
+      repository.cachedProfile = _sampleProfile(mustChangePassword: false);
+      repository.onGetCurrentProfile = () async {
+        remoteCalled = true;
+        throw const ApiException(
+          isNetworkError: true,
+          error: ApiError(
+            status: 0,
+            code: 'NETWORK_ERROR',
+            message: 'Sin conexión.',
+          ),
+        );
+      };
+
+      final timedProvider = AuthProvider(
+        repository: repository,
+        clock: () => now,
+      );
+
+      await timedProvider.initialize();
+
+      expect(remoteCalled, isFalse);
+      expect(repository.logoutCalls, 1);
+      expect(repository.storedJwt, isNull);
+      expect(timedProvider.status, AuthStatus.unauthenticated);
+      expect(timedProvider.isAuthenticated, isFalse);
+      expect(timedProvider.errorMessage, contains('expirada'));
+    });
+
+    test('rejects malformed JWT without exp claim during initialize', () async {
+      repository.storedJwt = 'not-a-valid-jwt';
+      repository.cachedProfile = _sampleProfile(mustChangePassword: false);
+
+      await provider.initialize();
+
+      expect(repository.logoutCalls, 1);
+      expect(provider.status, AuthStatus.unauthenticated);
+      expect(provider.isAuthenticated, isFalse);
+    });
+
+    test('logs out when JWT expires during offline usage (checkSessionExpiration)', () async {
+      var currentTime = DateTime.utc(2026, 12, 29, 12, 0, 0);
+      final expiresAt = currentTime.add(const Duration(hours: 1));
+      repository.storedJwt = _buildJwt(expiresAt);
+      repository.cachedProfile = _sampleProfile(mustChangePassword: false);
+      repository.onGetCurrentProfile = () async {
+        throw const ApiException(
+          isNetworkError: true,
+          error: ApiError(
+            status: 0,
+            code: 'NETWORK_ERROR',
+            message: 'Sin conexión.',
+          ),
+        );
+      };
+
+      final timedProvider = AuthProvider(
+        repository: repository,
+        clock: () => currentTime,
+      );
+
+      await timedProvider.initialize();
+      expect(timedProvider.status, AuthStatus.offlineLimited);
+      expect(timedProvider.isAuthenticated, isTrue);
+
+      // Still valid 30 minutes later.
+      currentTime = currentTime.add(const Duration(minutes: 30));
+      expect(await timedProvider.checkSessionExpiration(), isFalse);
+      expect(timedProvider.status, AuthStatus.offlineLimited);
+
+      // Advance clock past exp -> must clear JWT and force unauthenticated.
+      currentTime = expiresAt.add(const Duration(seconds: 1));
+      expect(await timedProvider.checkSessionExpiration(), isTrue);
+      expect(repository.logoutCalls, 1);
+      expect(repository.storedJwt, isNull);
+      expect(timedProvider.status, AuthStatus.unauthenticated);
+      expect(timedProvider.profile, isNull);
+    });
+
+    test('checkBackendReachable promotes offlineLimited to authenticated when connection returns', () async {
+      final now = DateTime.utc(2026, 12, 29, 12, 0, 0);
+      repository.storedJwt = _buildJwt(now.add(const Duration(hours: 6)));
+      repository.cachedProfile = _sampleProfile(mustChangePassword: false);
+      var online = false;
+      repository.onGetCurrentProfile = () async {
+        if (!online) {
+          throw const ApiException(
+            isNetworkError: true,
+            error: ApiError(
+              status: 0,
+              code: 'NETWORK_ERROR',
+              message: 'Sin conexión.',
+            ),
+          );
+        }
+        return _sampleProfile(mustChangePassword: false);
+      };
+
+      final timedProvider = AuthProvider(
+        repository: repository,
+        clock: () => now,
+      );
+
+      await timedProvider.initialize();
+      expect(timedProvider.status, AuthStatus.offlineLimited);
+
+      // Still offline -> keeps session alive, returns false.
+      expect(await timedProvider.checkBackendReachable(), isFalse);
+      expect(timedProvider.status, AuthStatus.offlineLimited);
+      expect(repository.logoutCalls, 0);
+
+      // Connection returns -> promotes to authenticated.
+      online = true;
+      expect(await timedProvider.checkBackendReachable(), isTrue);
+      expect(timedProvider.status, AuthStatus.authenticated);
+      expect(timedProvider.isOffline, isFalse);
+    });
+
+    test('checkBackendReachable logs out on HTTP 401 and preserves session on network error', () async {
+      final now = DateTime.utc(2026, 12, 29, 12, 0, 0);
+      repository.storedJwt = _buildJwt(now.add(const Duration(hours: 6)));
+      repository.onGetCurrentProfile = () async => _sampleProfile();
+
+      final timedProvider = AuthProvider(
+        repository: repository,
+        clock: () => now,
+      );
+      await timedProvider.initialize();
+      expect(timedProvider.status, AuthStatus.authenticated);
+
+      // Network error -> does NOT log out.
+      repository.onGetCurrentProfile = () async {
+        throw const ApiException(
+          isNetworkError: true,
+          error: ApiError(
+            status: 0,
+            code: 'NETWORK_ERROR',
+            message: 'Sin conexión.',
+          ),
+        );
+      };
+      expect(await timedProvider.checkBackendReachable(), isFalse);
+      expect(timedProvider.status, AuthStatus.authenticated);
+      expect(repository.logoutCalls, 0);
+
+      // Backend 401 -> backend was reachable (true) and session is cleared.
+      repository.onGetCurrentProfile = () async {
+        throw const ApiException(
+          error: ApiError(
+            status: 401,
+            code: 'UNAUTHORIZED',
+            message: 'Sesión no válida o expirada.',
+          ),
+        );
+      };
+      expect(await timedProvider.checkBackendReachable(), isTrue);
+      expect(timedProvider.status, AuthStatus.unauthenticated);
+      expect(repository.logoutCalls, 1);
     });
   });
 }

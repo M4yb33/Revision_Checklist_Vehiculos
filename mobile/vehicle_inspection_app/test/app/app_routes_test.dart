@@ -39,6 +39,9 @@ class _StubAuthRepository implements AuthRepository {
   Future<bool> hasStoredToken() async => storedToken;
 
   @override
+  Future<String?> getStoredToken() async => null;
+
+  @override
   Future<InspectorProfile> getCurrentProfile() {
     if (profileCompleter != null) {
       return profileCompleter!.future;

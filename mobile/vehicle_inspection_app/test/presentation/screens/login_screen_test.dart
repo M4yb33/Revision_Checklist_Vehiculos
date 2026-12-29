@@ -71,6 +71,9 @@ class _FakeLoginRepository implements AuthRepository {
   Future<bool> hasStoredToken() async => false;
 
   @override
+  Future<String?> getStoredToken() async => null;
+
+  @override
   Future<void> logoutLocal() async {}
 }
 

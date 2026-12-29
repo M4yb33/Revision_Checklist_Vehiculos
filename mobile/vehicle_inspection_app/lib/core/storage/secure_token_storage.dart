@@ -1,5 +1,16 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// Exception thrown when secure token persistence fails at the platform level.
+class TokenStorageException implements Exception {
+  const TokenStorageException(this.message, [this.cause]);
+
+  final String message;
+  final Object? cause;
+
+  @override
+  String toString() => 'TokenStorageException: $message';
+}
+
 /// Contract for persisting the JWT access token in platform-secure storage.
 ///
 /// Passwords must never be stored through this interface.
@@ -13,7 +24,11 @@ abstract interface class TokenStorage {
   Future<bool> hasToken();
 }
 
-/// Stores the JWT access token using [FlutterSecureStorage] (Android Keystore / iOS Keychain).
+/// Persists the JWT access token in platform-managed secure storage.
+///
+/// Uses Android Keystore (EncryptedSharedPreferences), iOS Keychain, and
+/// Web Crypto API (SubtleCrypto + localStorage in secure contexts such as
+/// `localhost`). Passwords are never persisted here.
 class SecureTokenStorage implements TokenStorage {
   SecureTokenStorage({FlutterSecureStorage? storage})
       : _storage = storage ??
@@ -34,21 +49,38 @@ class SecureTokenStorage implements TokenStorage {
     if (normalized.isEmpty) {
       throw ArgumentError('Access token must not be empty.');
     }
-    await _storage.write(key: tokenKey, value: normalized);
+    try {
+      await _storage.write(key: tokenKey, value: normalized);
+    } catch (error) {
+      throw TokenStorageException(
+        'No se pudo guardar la sesión de forma segura en el dispositivo.',
+        error,
+      );
+    }
   }
 
   @override
   Future<String?> readToken() async {
-    final value = await _storage.read(key: tokenKey);
-    if (value == null || value.trim().isEmpty) {
+    try {
+      final value = await _storage.read(key: tokenKey);
+      if (value == null || value.trim().isEmpty) {
+        return null;
+      }
+      return value.trim();
+    } catch (_) {
+      // Treat unreadable/corrupted secure storage entries as absent session so
+      // startup never crashes and safely falls back to Login.
       return null;
     }
-    return value.trim();
   }
 
   @override
-  Future<void> deleteToken() {
-    return _storage.delete(key: tokenKey);
+  Future<void> deleteToken() async {
+    try {
+      await _storage.delete(key: tokenKey);
+    } catch (_) {
+      // Never leave logout stuck if the platform keystore rejects a delete call.
+    }
   }
 
   @override
@@ -58,10 +90,7 @@ class SecureTokenStorage implements TokenStorage {
   }
 }
 
-/// Strictly volatile in-memory token storage.
-///
-/// Never persists the JWT to disk, SharedPreferences, SQLite, or secure storage,
-/// ensuring re-authentication is always required on restart or backgrounding.
+/// Strictly volatile in-memory token storage (used in isolated unit/widget tests).
 class MemoryTokenStorage implements TokenStorage {
   String? _token;
 

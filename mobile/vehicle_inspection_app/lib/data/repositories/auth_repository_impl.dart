@@ -6,7 +6,14 @@ import '../../domain/repositories/auth_repository.dart';
 import '../datasources/local/auth_local_datasource.dart';
 import '../datasources/remote/auth_remote_datasource.dart';
 
-/// Coordinates remote authentication calls with local JWT and profile storage.
+/// Coordinates remote authentication endpoints with local JWT and profile cache.
+///
+/// Keeps local state consistent with backend rules:
+/// - Persists the JWT in secure storage and the non-sensitive profile in cache.
+/// - Clears auth state on HTTP 401 while keeping SQLite and `sync_queue` intact.
+/// - Preserves the token on HTTP 403 `PASSWORD_CHANGE_REQUIRED` so the inspector
+///   can complete the mandatory password change flow.
+/// - Does not clear local auth state on temporary network errors.
 class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl({
     required AuthRemoteDataSource remoteDataSource,
@@ -104,6 +111,17 @@ class AuthRepositoryImpl implements AuthRepository {
     return _localDataSource.hasToken();
   }
 
+  @override
+  Future<String?> getStoredToken() {
+    return _localDataSource.readToken();
+  }
+
+  /// Handles backend auth error side effects without touching SQLite.
+  ///
+  /// - HTTP 401: token is invalid or expired -> clear local JWT and profile.
+  /// - HTTP 403 `PASSWORD_CHANGE_REQUIRED`: keep token so the user can call
+  ///   `/auth/change-password`, and flag the cached profile so Home stays blocked.
+  /// - Network errors: leave local state untouched to allow offline continuity.
   Future<void> _handleAuthError(ApiException exception) async {
     if (exception.status == 401) {
       await _localDataSource.clearAuthData();
