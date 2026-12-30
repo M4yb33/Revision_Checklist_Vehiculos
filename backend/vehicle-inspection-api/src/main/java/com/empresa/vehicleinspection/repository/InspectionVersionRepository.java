@@ -17,6 +17,8 @@ public interface InspectionVersionRepository extends JpaRepository<InspectionVer
 
     Optional<InspectionVersion> findFirstByInspectionIdOrderByVersionNumberDesc(Long inspectionId);
 
+    List<InspectionVersion> findByInspectionIdOrderByVersionNumberAsc(Long inspectionId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select version from InspectionVersion version

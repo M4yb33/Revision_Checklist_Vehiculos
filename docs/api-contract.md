@@ -400,7 +400,7 @@ El backend serializa los cambios con un bloqueo pesimista de la fila estable V1.
       "id": null,
       "baseVersion": 0,
       "weekStartDate": "2026-12-21",
-      "status": "DRAFT",
+      "status": "COMPLETED",
       "departmentId": 1,
       "vehicleId": 1,
       "driverId": 1,
@@ -563,13 +563,22 @@ El backend serializa los cambios con un bloqueo pesimista de la fila estable V1.
   "id": 10,
   "uuid": "11111111-1111-1111-1111-111111111111",
   "weekStartDate": "2026-12-21",
-  "status": "DRAFT",
+  "status": "COMPLETED",
   "departmentId": 1,
+  "departmentName": "Logistica y Transporte",
   "vehicleId": 1,
+  "vehicleNumber": "VEH-001",
+  "licensePlate": "PBA-1234",
   "driverId": 1,
+  "driverName": "Jorge Luis Paredes Gomez",
+  "driverNationalId": "1711223344",
   "inspectorId": 1,
+  "inspectorName": "Carlos Andres Mendoza Paredes",
+  "inspectorNationalId": "0100000017",
   "checklistVersionId": 1,
-  "versionNumber": 2,
+  "versionNumber": 3,
+  "closedAt": "2026-12-21T12:00:00Z",
+  "closedByUserId": 1,
   "details": [
     {
       "id": 100,
@@ -658,18 +667,19 @@ El backend serializa los cambios con un bloqueo pesimista de la fila estable V1.
 **Salida (`200 OK`):**
 ```json
 {
-  "id": 10,
-  "uuid": "11111111-1111-1111-1111-111111111111",
+  "inspectionId": 10,
   "status": "COMPLETED",
-  "versionNumber": 3
+  "versionNumber": 3,
+  "closedAt": "2026-12-21T12:00:00Z",
+  "closedByUserId": 1
 }
 ```
 
 - **Validaciones:**
   - La revisión debe existir y estar en `DRAFT` (si ya es `COMPLETED` o `NOT_PERFORMED`: **`409 CONFLICT`**; no se reabren en esta fase).
-  - `baseVersion` obligatorio; si está desactualizada: **`409 CONFLICT`**.
+  - `baseVersion` y `changeDescription` son obligatorios; si `baseVersion` está desactualizada: **`409 CONFLICT`**.
   - Debe existir **al menos un día registrado con todos los ítems de la versión de checklist marcados** (`GOOD` o `BAD`), y **ningún día registrado puede quedar incompleto** (sin ítems en `null` ni faltantes); si no cumple: **`400 BAD_REQUEST`**.
-  - Cambia `status` a `COMPLETED` y registra la versión de cierre en `inspection_versions` con usuario y fecha/hora actual.
+  - Cambia `status` a `COMPLETED` y registra la versión de cierre en `inspection_versions` con usuario y fecha/hora UTC actual. La respuesta y el detalle de la revisión exponen esos metadatos de cierre a partir de esa versión; no se duplican en `inspections`.
 - **Errores:** `400`, `401`, `404`, `409`, `500`.
 
 ---
@@ -693,7 +703,8 @@ El backend serializa los cambios con un bloqueo pesimista de la fila estable V1.
 ]
 ```
 
-- **Errores:** `400`, `401`, `404`, `500`.
+- **Errores:** `401`, `404`, `500`.
+- **Alcance histórico:** `inspection_versions` conserva metadatos del cambio, no snapshots de los valores de detalles. Si se reemplazan detalles de un día, esta ruta no permite reconstruir esos valores anteriores.
 
 ---
 

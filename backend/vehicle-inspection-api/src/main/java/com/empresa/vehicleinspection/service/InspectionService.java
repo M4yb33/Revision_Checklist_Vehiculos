@@ -3,11 +3,14 @@ package com.empresa.vehicleinspection.service;
 import com.empresa.vehicleinspection.dto.request.CreateIncidentRequest;
 import com.empresa.vehicleinspection.dto.request.CreateInspectionRequest;
 import com.empresa.vehicleinspection.dto.request.AddIncidentRequest;
+import com.empresa.vehicleinspection.dto.request.CompleteInspectionRequest;
 import com.empresa.vehicleinspection.dto.request.UpdateInspectionDetailsRequest;
+import com.empresa.vehicleinspection.dto.response.CompleteInspectionResponse;
 import com.empresa.vehicleinspection.dto.response.IncidentResponse;
 import com.empresa.vehicleinspection.dto.response.IncidentWriteResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionDetailResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionResponse;
+import com.empresa.vehicleinspection.dto.response.InspectionVersionResponse;
 import com.empresa.vehicleinspection.dto.response.UpdateInspectionDetailsResponse;
 import com.empresa.vehicleinspection.entity.ChecklistVersion;
 import com.empresa.vehicleinspection.entity.ChecklistVersionItem;
@@ -17,6 +20,7 @@ import com.empresa.vehicleinspection.entity.Driver;
 import com.empresa.vehicleinspection.entity.Incident;
 import com.empresa.vehicleinspection.entity.Inspection;
 import com.empresa.vehicleinspection.entity.InspectionDetail;
+import com.empresa.vehicleinspection.entity.InspectionResult;
 import com.empresa.vehicleinspection.entity.InspectionStatus;
 import com.empresa.vehicleinspection.entity.InspectionVersion;
 import com.empresa.vehicleinspection.entity.RecordStatus;
@@ -304,7 +308,7 @@ public class InspectionService {
                 .map(inspection -> InspectionMapper.toResponse(
                         inspection,
                         versionNumbers.getOrDefault(inspection.getId(), 1),
-                        inspection.getVehicle().getLicensePlate(),
+                        null,
                         null,
                         null
                 ))
@@ -327,13 +331,89 @@ public class InspectionService {
                 .map(InspectionMapper::toIncidentResponse)
                 .toList();
 
+        Optional<InspectionVersion> latestVersion = inspectionVersionRepository
+                .findFirstByInspectionIdOrderByVersionNumberDesc(id);
+        InspectionVersion closingVersion = inspection.getStatus() == InspectionStatus.COMPLETED
+                ? latestVersion.orElse(null)
+                : null;
         return InspectionMapper.toResponse(
                 inspection,
-                currentVersionNumber(id),
-                inspection.getVehicle().getLicensePlate(),
+                latestVersion.map(InspectionVersion::getVersionNumber).orElse(1),
                 details,
-                incidents
+                incidents,
+                closingVersion
         );
+    }
+
+    @Transactional
+    public CompleteInspectionResponse complete(Long inspectionId, CompleteInspectionRequest request) {
+        requireInspector();
+        Inspection inspection = inspectionRepository.findByIdForUpdate(inspectionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Revision no encontrada: " + inspectionId));
+        ensureDraft(inspection);
+
+        InspectionVersion latestVersion = lockLatestInspectionVersion(inspectionId);
+        ensureBaseVersion(request.baseVersion(), latestVersion.getVersionNumber());
+
+        Set<Long> expectedItemIds = checklistVersionItemRepository
+                .findItemsByChecklistVersionId(inspection.getChecklistVersion().getId())
+                .stream()
+                .map(ChecklistVersionItem::getChecklistItem)
+                .filter(item -> item.getStatus() == RecordStatus.ACTIVE)
+                .map(ChecklistItem::getId)
+                .collect(Collectors.toSet());
+        Map<LocalDate, List<InspectionDetail>> detailsByDate = inspectionDetailRepository
+                .findByInspectionIdOrderByInspectionDateAscChecklistItemItemNumberAsc(inspectionId)
+                .stream()
+                .collect(Collectors.groupingBy(InspectionDetail::getInspectionDate));
+
+        if (detailsByDate.isEmpty()
+                || detailsByDate.values().stream().noneMatch(day -> isCompleteDay(day, expectedItemIds))) {
+            throw new BadRequestException(
+                    "VALIDATION_ERROR", "Se requiere al menos un dia de inspeccion completo para cerrar"
+            );
+        }
+        if (detailsByDate.values().stream().anyMatch(day -> !isCompleteDay(day, expectedItemIds))) {
+            throw new BadRequestException(
+                    "VALIDATION_ERROR", "No se puede cerrar una revision con dias incompletos"
+            );
+        }
+
+        User actor = getCurrentInspector();
+        inspection.setStatus(InspectionStatus.COMPLETED);
+        inspectionRepository.saveAndFlush(inspection);
+        InspectionVersion closingVersion = saveInspectionVersion(
+                inspection,
+                latestVersion.getVersionNumber() + 1,
+                request.changeDescription(),
+                actor
+        );
+        return new CompleteInspectionResponse(
+                inspectionId,
+                InspectionStatus.COMPLETED,
+                closingVersion.getVersionNumber(),
+                closingVersion.getCreatedAt().atOffset(ZoneOffset.UTC).toInstant(),
+                actor.getId()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<InspectionVersionResponse> getVersions(Long inspectionId) {
+        requireInspector();
+        if (!inspectionRepository.existsById(inspectionId)) {
+            throw new ResourceNotFoundException("Revision no encontrada: " + inspectionId);
+        }
+        return inspectionVersionRepository.findByInspectionIdOrderByVersionNumberAsc(inspectionId).stream()
+                .map(version -> new InspectionVersionResponse(
+                        version.getId(),
+                        version.getInspection().getId(),
+                        version.getVersionNumber(),
+                        version.getCreatedAt().atOffset(ZoneOffset.UTC).toInstant(),
+                        version.getChangeDescription(),
+                        version.getChangedByUser().getId(),
+                        version.getChangedByUser().getUsername()
+                ))
+                .toList();
     }
 
     @Transactional
@@ -494,7 +574,7 @@ public class InspectionService {
         incidentRepository.saveAndFlush(incident);
     }
 
-    private void saveInspectionVersion(
+    private InspectionVersion saveInspectionVersion(
             Inspection inspection,
             Integer versionNumber,
             String changeDescription,
@@ -506,7 +586,23 @@ public class InspectionService {
         version.setCreatedAt(LocalDateTime.now(ZoneOffset.UTC));
         version.setChangeDescription(changeDescription);
         version.setChangedByUser(actor);
-        inspectionVersionRepository.saveAndFlush(version);
+        return inspectionVersionRepository.saveAndFlush(version);
+    }
+
+    private boolean isCompleteDay(List<InspectionDetail> details, Set<Long> expectedItemIds) {
+        if (details.size() != expectedItemIds.size()) {
+            return false;
+        }
+
+        Set<Long> completedItemIds = new HashSet<>();
+        for (InspectionDetail detail : details) {
+            Long itemId = detail.getChecklistItem().getId();
+            InspectionResult result = detail.getResult();
+            if (result == null || !expectedItemIds.contains(itemId) || !completedItemIds.add(itemId)) {
+                return false;
+            }
+        }
+        return completedItemIds.equals(expectedItemIds);
     }
 
     private InspectionVersion lockLatestInspectionVersion(Long inspectionId) {

@@ -2,15 +2,23 @@ package com.empresa.vehicleinspection.controller;
 
 import com.empresa.vehicleinspection.dto.request.CreateInspectionRequest;
 import com.empresa.vehicleinspection.dto.request.AddIncidentRequest;
+import com.empresa.vehicleinspection.dto.request.CompleteInspectionRequest;
 import com.empresa.vehicleinspection.dto.request.UpdateInspectionDetailsRequest;
+import com.empresa.vehicleinspection.dto.response.CompleteInspectionResponse;
 import com.empresa.vehicleinspection.dto.response.IncidentResponse;
 import com.empresa.vehicleinspection.dto.response.IncidentWriteResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionResponse;
+import com.empresa.vehicleinspection.dto.response.InspectionVersionResponse;
 import com.empresa.vehicleinspection.dto.response.UpdateInspectionDetailsResponse;
 import com.empresa.vehicleinspection.entity.InspectionStatus;
+import com.empresa.vehicleinspection.exception.ApiErrorResponse;
 import com.empresa.vehicleinspection.service.InspectionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -91,6 +99,118 @@ public class InspectionController {
     })
     public InspectionResponse getById(@PathVariable Long id) {
         return inspectionService.getById(id);
+    }
+
+    @PostMapping("/{id}/complete")
+    @Operation(
+            summary = "Cerrar una inspección",
+            description = "Cierra una inspección DRAFT cuando tiene al menos un día completo y ningún día "
+                    + "registrado incompleto. La operación registra el cierre como una nueva InspectionVersion "
+                    + "con el usuario y la fecha UTC."
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Inspección cerrada",
+                    content = @Content(
+                            schema = @Schema(implementation = CompleteInspectionResponse.class),
+                            examples = @ExampleObject(
+                                    name = "Cierre exitoso",
+                                    value = "{\"inspectionId\":10,\"status\":\"COMPLETED\",\"versionNumber\":3,"
+                                            + "\"closedAt\":\"2026-12-30T15:00:00Z\",\"closedByUserId\":1}"
+                            )
+                    )
+            ),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "Request inválido o días incompletos",
+                    content = @Content(
+                            schema = @Schema(implementation = ApiErrorResponse.class),
+                            examples = @ExampleObject(
+                                    value = "{\"timestamp\":\"2026-12-30T15:00:00Z\",\"status\":400,"
+                                            + "\"code\":\"VALIDATION_ERROR\",\"message\":\"Se requiere al menos "
+                                            + "un dia de inspeccion completo para cerrar\",\"path\":\"/api/v1/"
+                                            + "inspections/10/complete\",\"fieldErrors\":[]}"
+                            )
+                    )
+            ),
+            @ApiResponse(responseCode = "401", description = "Autenticación requerida"),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Inspección no encontrada",
+                    content = @Content(
+                            schema = @Schema(implementation = ApiErrorResponse.class),
+                            examples = @ExampleObject(
+                                    value = "{\"timestamp\":\"2026-12-30T15:00:00Z\",\"status\":404,"
+                                            + "\"code\":\"NOT_FOUND\",\"message\":\"Revision no encontrada: 10\","
+                                            + "\"path\":\"/api/v1/inspections/10/complete\",\"fieldErrors\":[]}"
+                            )
+                    )
+            ),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "La inspección ya está cerrada o baseVersion está desactualizada",
+                    content = @Content(
+                            schema = @Schema(implementation = ApiErrorResponse.class),
+                            examples = @ExampleObject(
+                                    value = "{\"timestamp\":\"2026-12-30T15:00:00Z\",\"status\":409,"
+                                            + "\"code\":\"CONFLICT\",\"message\":\"No se puede modificar una "
+                                            + "revision cerrada\",\"path\":\"/api/v1/inspections/10/complete\","
+                                            + "\"fieldErrors\":[]}"
+                            )
+                    )
+            ),
+            @ApiResponse(responseCode = "500", description = "Error interno")
+    })
+    public CompleteInspectionResponse complete(
+            @Parameter(description = "ID de la inspección", example = "10", required = true)
+            @PathVariable Long id,
+            @Valid @RequestBody CompleteInspectionRequest request
+    ) {
+        return inspectionService.complete(id, request);
+    }
+
+    @GetMapping("/{id}/versions")
+    @Operation(
+            summary = "Consultar historial de versiones",
+            description = "Devuelve los metadatos de las versiones de la inspección en orden ascendente. "
+                    + "No conserva snapshots históricos de los valores de detalles."
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Historial ordenado por número de versión",
+                    content = @Content(
+                            array = @ArraySchema(schema = @Schema(implementation = InspectionVersionResponse.class)),
+                            examples = @ExampleObject(
+                                    name = "Historial",
+                                    value = "[{\"id\":1,\"inspectionId\":10,\"versionNumber\":1,"
+                                            + "\"createdAt\":\"2026-12-21T08:00:00Z\","
+                                            + "\"changeDescription\":\"Creacion de hoja de revision\","
+                                            + "\"changedByUserId\":1,\"changedByUsername\":\"inspector1\"}]"
+                            )
+                    )
+            ),
+            @ApiResponse(responseCode = "401", description = "Autenticación requerida"),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Inspección no encontrada",
+                    content = @Content(
+                            schema = @Schema(implementation = ApiErrorResponse.class),
+                            examples = @ExampleObject(
+                                    value = "{\"timestamp\":\"2026-12-30T15:00:00Z\",\"status\":404,"
+                                            + "\"code\":\"NOT_FOUND\",\"message\":\"Revision no encontrada: 10\","
+                                            + "\"path\":\"/api/v1/inspections/10/versions\",\"fieldErrors\":[]}"
+                            )
+                    )
+            ),
+            @ApiResponse(responseCode = "500", description = "Error interno")
+    })
+    public List<InspectionVersionResponse> getVersions(
+            @Parameter(description = "ID de la inspección", example = "10", required = true)
+            @PathVariable Long id
+    ) {
+        return inspectionService.getVersions(id);
     }
 
     @PutMapping("/{id}/details/{date}")

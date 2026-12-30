@@ -106,6 +106,9 @@ class InspectionServiceTest {
         inspector = new User();
         inspector.setId(1L);
         inspector.setUsername("inspector1");
+        inspector.setNationalId("0100000017");
+        inspector.setFirstName("Carlos");
+        inspector.setLastName("Mendoza");
         inspector.setRole(UserRole.INSPECTOR);
         when(currentUserProvider.getCurrentUser())
                 .thenReturn(new CurrentUser(1L, "inspector1", "Carlos Mendoza", UserRole.INSPECTOR));
@@ -357,6 +360,78 @@ class InspectionServiceTest {
     }
 
     @Test
+    void getByIdIncludesRelatedMasterDataAndClosureAudit() {
+        Inspection closed = inspectionEntity(10L);
+        closed.setStatus(InspectionStatus.COMPLETED);
+        InspectionVersion closingVersion = version(3);
+        closingVersion.setId(30L);
+        closingVersion.setInspection(closed);
+        closingVersion.setCreatedAt(LocalDateTime.of(2026, 12, 21, 12, 0));
+        closingVersion.setChangeDescription("Cierre semanal");
+        closingVersion.setChangedByUser(inspector);
+        when(inspectionRepository.findById(10L)).thenReturn(Optional.of(closed));
+        when(inspectionDetailRepository.findByInspectionIdOrderByInspectionDateAscChecklistItemItemNumberAsc(10L))
+                .thenReturn(List.of());
+        when(incidentRepository.findByInspectionIdOrderByOccurredAtAsc(10L)).thenReturn(List.of());
+        when(inspectionVersionRepository.findFirstByInspectionIdOrderByVersionNumberDesc(10L))
+                .thenReturn(Optional.of(closingVersion));
+
+        InspectionResponse response = service.getById(10L);
+
+        assertThat(response.status()).isEqualTo(InspectionStatus.COMPLETED);
+        assertThat(response.versionNumber()).isEqualTo(3);
+        assertThat(response.departmentName()).isEqualTo("Logistica");
+        assertThat(response.vehicleNumber()).isEqualTo("VEH-001");
+        assertThat(response.licensePlate()).isEqualTo("PBA-1234");
+        assertThat(response.driverName()).isEqualTo("Jorge Luis Paredes Gomez");
+        assertThat(response.driverNationalId()).isEqualTo("1711223344");
+        assertThat(response.inspectorName()).isEqualTo("Carlos Mendoza");
+        assertThat(response.inspectorNationalId()).isEqualTo("0100000017");
+        assertThat(response.closedAt()).isEqualTo(
+                Instant.parse("2026-12-21T12:00:00Z")
+        );
+        assertThat(response.closedByUserId()).isEqualTo(inspector.getId());
+    }
+
+    @Test
+    void getVersionsReturnsAscendingInspectionVersionMetadata() {
+        Inspection inspection = inspectionEntity(10L);
+        InspectionVersion first = version(1);
+        first.setId(1L);
+        first.setInspection(inspection);
+        first.setCreatedAt(LocalDateTime.of(2026, 12, 21, 8, 0));
+        first.setChangeDescription("Creacion de hoja de revision");
+        first.setChangedByUser(inspector);
+        InspectionVersion second = version(2);
+        second.setId(2L);
+        second.setInspection(inspection);
+        second.setCreatedAt(LocalDateTime.of(2026, 12, 21, 12, 0));
+        second.setChangeDescription("Cierre semanal");
+        second.setChangedByUser(inspector);
+        when(inspectionRepository.existsById(10L)).thenReturn(true);
+        when(inspectionVersionRepository.findByInspectionIdOrderByVersionNumberAsc(10L))
+                .thenReturn(List.of(first, second));
+
+        var responses = service.getVersions(10L);
+
+        assertThat(responses).extracting(response -> response.versionNumber()).containsExactly(1, 2);
+        assertThat(responses.get(1).inspectionId()).isEqualTo(10L);
+        assertThat(responses.get(1).changeDescription()).isEqualTo("Cierre semanal");
+        assertThat(responses.get(1).createdAt()).isEqualTo(Instant.parse("2026-12-21T12:00:00Z"));
+        assertThat(responses.get(1).changedByUserId()).isEqualTo(inspector.getId());
+        assertThat(responses.get(1).changedByUsername()).isEqualTo("inspector1");
+    }
+
+    @Test
+    void getVersionsThrowsNotFoundForMissingInspection() {
+        assertThatThrownBy(() -> service.getVersions(99L))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("99");
+
+        verify(inspectionVersionRepository, never()).findByInspectionIdOrderByVersionNumberAsc(99L);
+    }
+
+    @Test
     void createRejectsUnauthenticatedUser() {
         when(currentUserProvider.getCurrentUser()).thenThrow(new UnauthorizedException("Autenticacion requerida."));
 
@@ -388,12 +463,14 @@ class InspectionServiceTest {
     private Department department() {
         Department department = new Department();
         department.setId(1L);
+        department.setName("Logistica");
         return department;
     }
 
     private Vehicle vehicle() {
         Vehicle vehicle = new Vehicle();
         vehicle.setId(1L);
+        vehicle.setVehicleNumber("VEH-001");
         vehicle.setLicensePlate("PBA-1234");
         vehicle.setStatus(RecordStatus.ACTIVE);
         return vehicle;
@@ -402,6 +479,11 @@ class InspectionServiceTest {
     private Driver driver() {
         Driver driver = new Driver();
         driver.setId(1L);
+        driver.setNationalId("1711223344");
+        driver.setFirstName("Jorge");
+        driver.setMiddleName("Luis");
+        driver.setLastName("Paredes");
+        driver.setSecondLastName("Gomez");
         return driver;
     }
 

@@ -18,6 +18,7 @@ import java.util.UUID;
 
 public interface InspectionRepository extends JpaRepository<Inspection, Long>, JpaSpecificationExecutor<Inspection> {
 
+    @EntityGraph(attributePaths = {"department", "vehicle", "driver", "inspector", "checklistVersion"})
     Optional<Inspection> findByUuid(UUID uuid);
 
     Optional<Inspection> findByVehicleIdAndWeekStartDate(Long vehicleId, LocalDate weekStartDate);
