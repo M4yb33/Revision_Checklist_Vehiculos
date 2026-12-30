@@ -1,6 +1,7 @@
 package com.empresa.vehicleinspection.security;
 
 import com.empresa.vehicleinspection.repository.UserRepository;
+import com.empresa.vehicleinspection.service.ChecklistVersionService;
 import com.empresa.vehicleinspection.service.InspectionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,9 @@ class SwaggerProfileSecurityTest {
 
     @MockitoBean
     private InspectionService inspectionService;
+
+    @MockitoBean
+    private ChecklistVersionService checklistVersionService;
 
     @MockitoBean
     private UserRepository userRepository;

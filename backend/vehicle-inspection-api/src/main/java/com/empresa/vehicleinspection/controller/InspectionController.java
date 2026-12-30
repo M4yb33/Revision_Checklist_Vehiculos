@@ -1,7 +1,12 @@
 package com.empresa.vehicleinspection.controller;
 
 import com.empresa.vehicleinspection.dto.request.CreateInspectionRequest;
+import com.empresa.vehicleinspection.dto.request.AddIncidentRequest;
+import com.empresa.vehicleinspection.dto.request.UpdateInspectionDetailsRequest;
+import com.empresa.vehicleinspection.dto.response.IncidentResponse;
+import com.empresa.vehicleinspection.dto.response.IncidentWriteResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionResponse;
+import com.empresa.vehicleinspection.dto.response.UpdateInspectionDetailsResponse;
 import com.empresa.vehicleinspection.entity.InspectionStatus;
 import com.empresa.vehicleinspection.service.InspectionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -15,6 +20,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -85,5 +91,60 @@ public class InspectionController {
     })
     public InspectionResponse getById(@PathVariable Long id) {
         return inspectionService.getById(id);
+    }
+
+    @PutMapping("/{id}/details/{date}")
+    @Operation(
+            summary = "Guardar detalles diarios",
+            description = "Reemplaza los resultados del día dentro del checklist asignado a la revisión. "
+                    + "Incrementa la versión de la revisión, nunca la del checklist."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Detalles guardados"),
+            @ApiResponse(responseCode = "400", description = "Fecha fuera de semana o ítems inválidos"),
+            @ApiResponse(responseCode = "401", description = "Autenticación requerida"),
+            @ApiResponse(responseCode = "404", description = "Revisión no encontrada"),
+            @ApiResponse(responseCode = "409", description = "Revisión cerrada o baseVersion desactualizada")
+    })
+    public UpdateInspectionDetailsResponse saveDetails(
+            @PathVariable Long id,
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @Valid @RequestBody UpdateInspectionDetailsRequest request
+    ) {
+        return inspectionService.saveDetails(id, date, request);
+    }
+
+    @GetMapping("/{id}/incidents")
+    @Operation(summary = "Listar novedades", description = "Devuelve las novedades registradas, incluidas sus auditorías.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Novedades"),
+            @ApiResponse(responseCode = "401", description = "Autenticación requerida"),
+            @ApiResponse(responseCode = "404", description = "Revisión no encontrada")
+    })
+    public List<IncidentResponse> getIncidents(@PathVariable Long id) {
+        return inspectionService.getIncidents(id);
+    }
+
+    @PostMapping("/{id}/incidents")
+    @Operation(
+            summary = "Registrar novedad",
+            description = "Registra una novedad inmutable con usuario y fecha de registro. "
+                    + "La operación incrementa la versión de la revisión, no la del checklist."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Novedad creada"),
+            @ApiResponse(responseCode = "200", description = "Reintento idempotente"),
+            @ApiResponse(responseCode = "400", description = "Datos inválidos"),
+            @ApiResponse(responseCode = "401", description = "Autenticación requerida"),
+            @ApiResponse(responseCode = "404", description = "Revisión no encontrada"),
+            @ApiResponse(responseCode = "409", description = "Revisión cerrada, UUID conflictivo o baseVersion desactualizada")
+    })
+    public ResponseEntity<IncidentWriteResponse> addIncident(
+            @PathVariable Long id,
+            @Valid @RequestBody AddIncidentRequest request
+    ) {
+        InspectionService.AddIncidentResult result = inspectionService.addIncident(id, request);
+        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(result.response());
     }
 }

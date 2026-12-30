@@ -2,6 +2,7 @@ package com.empresa.vehicleinspection;
 
 import com.empresa.vehicleinspection.repository.UserRepository;
 import com.empresa.vehicleinspection.service.InspectionService;
+import com.empresa.vehicleinspection.service.ChecklistVersionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -38,6 +39,9 @@ class VehicleInspectionApplicationTests {
     private InspectionService inspectionService;
 
     @MockitoBean
+    private ChecklistVersionService checklistVersionService;
+
+    @MockitoBean
     private UserRepository userRepository;
 
     @Test
@@ -48,6 +52,14 @@ class VehicleInspectionApplicationTests {
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/me'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/checklist/items'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/checklist/items'].post").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/checklist/versions'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/checklist/versions/{versionNumber}'].get.responses['400']")
+                        .exists())
+                .andExpect(jsonPath("$.paths['/api/v1/inspections/{id}/details/{date}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/inspections/{id}/incidents'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/inspections/{id}/incidents'].post").exists())
                 .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.password.writeOnly").value(true))
                 .andExpect(content().string(not(containsString("CONTRASENA_DE_PRUEBA"))));
     }

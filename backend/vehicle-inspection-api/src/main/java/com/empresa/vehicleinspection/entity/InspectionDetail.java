@@ -16,6 +16,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Getter
 @Setter
@@ -51,6 +52,9 @@ public class InspectionDetail {
 
     @Column(name = "com_idt", length = 500)
     private String comment;
+
+    @Column(name = "rec_idt")
+    private LocalDateTime recordedAt;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "id_usr_rec_fk", nullable = false)

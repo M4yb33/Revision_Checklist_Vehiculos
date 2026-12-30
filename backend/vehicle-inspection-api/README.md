@@ -33,8 +33,10 @@ API REST por capas con Spring Boot 4.1.4, Java 17, PostgreSQL 17, Flyway y sprin
 
 ## Migraciones Flyway
 
-- `src/main/resources/db/migration/`: esquema base en inglés (`V1__create_schema.sql`) y carga inicial de los 19 ítems en español + versión 1 del checklist (`V2__seed_checklist_v1.sql`). Se ejecuta en todos los perfiles.
+- `src/main/resources/db/migration/`: esquema base (`V1`), carga de 19 ítems + V1 (`V2`), ajuste de identificación (`V3`), snapshots inmutables de checklist/auditoría (`V4`) y cambio obligatorio de contraseña de A2 (`V5`, `mcp_usr`). Se ejecuta en todos los perfiles. V4 detiene Flyway ante versiones históricas que el modelo anterior no puede reconstruir sin inventar datos.
 - `src/main/resources/db/devdata/`: datos ficticios repetibles (`R__dev_seed_data.sql`). Se ejecuta **únicamente** cuando el perfil `dev` está activo (`SPRING_PROFILES_ACTIVE=dev`).
+
+La estructura vigente e historial del checklist se consultan mediante `GET /api/v1/checklist/items` y `GET /api/v1/checklist/versions[/{versionNumber}]`. No hay rutas de escritura hasta que se incorpore el rol administrador. Los resultados diarios y las novedades generan auditoría/versiones de inspección, pero no cambian la versión del checklist; cada inspección conserva su snapshot asignado.
 
 ## Credenciales de prueba (solo perfil `dev`)
 

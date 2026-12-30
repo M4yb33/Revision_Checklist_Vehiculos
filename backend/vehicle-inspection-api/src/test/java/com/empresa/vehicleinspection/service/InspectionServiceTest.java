@@ -19,6 +19,7 @@ import com.empresa.vehicleinspection.exception.ConflictException;
 import com.empresa.vehicleinspection.exception.ResourceNotFoundException;
 import com.empresa.vehicleinspection.exception.UnauthorizedException;
 import com.empresa.vehicleinspection.repository.ChecklistVersionRepository;
+import com.empresa.vehicleinspection.repository.ChecklistVersionItemRepository;
 import com.empresa.vehicleinspection.repository.DepartmentRepository;
 import com.empresa.vehicleinspection.repository.DriverRepository;
 import com.empresa.vehicleinspection.repository.IncidentRepository;
@@ -87,6 +88,8 @@ class InspectionServiceTest {
     @Mock
     private ChecklistVersionRepository checklistVersionRepository;
     @Mock
+    private ChecklistVersionItemRepository checklistVersionItemRepository;
+    @Mock
     private UserRepository userRepository;
     @Mock
     private CurrentUserProvider currentUserProvider;
@@ -146,6 +149,34 @@ class InspectionServiceTest {
         assertThat(result.response().id()).isEqualTo(10L);
         assertThat(result.response().versionNumber()).isEqualTo(3);
         verify(inspectionRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createUsesTheLatestChecklistVersionForNewInspections() {
+        ChecklistVersion latest = new ChecklistVersion();
+        latest.setId(2L);
+        latest.setVersionNumber(2);
+        when(inspectionRepository.findByUuid(INSPECTION_UUID)).thenReturn(Optional.empty());
+        when(departmentRepository.findById(1L)).thenReturn(Optional.of(department()));
+        when(vehicleRepository.findById(1L)).thenReturn(Optional.of(vehicle()));
+        when(driverRepository.findById(1L)).thenReturn(Optional.of(driver()));
+        when(checklistVersionRepository.findFirstByOrderByVersionNumberDesc()).thenReturn(Optional.of(latest));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(inspector));
+        when(inspectionRepository.findByVehicleIdAndWeekStartDate(1L, MONDAY)).thenReturn(Optional.empty());
+        when(inspectionRepository.saveAndFlush(any(Inspection.class))).thenAnswer(invocation -> {
+            Inspection saved = invocation.getArgument(0);
+            saved.setId(10L);
+            return saved;
+        });
+
+        InspectionService.CreateInspectionResult result = service.create(
+                request(MONDAY, InspectionStatus.DRAFT, null)
+        );
+
+        assertThat(result.response().checklistVersionId()).isEqualTo(2L);
+        ArgumentCaptor<Inspection> inspectionCaptor = ArgumentCaptor.forClass(Inspection.class);
+        verify(inspectionRepository).saveAndFlush(inspectionCaptor.capture());
+        assertThat(inspectionCaptor.getValue().getChecklistVersion()).isSameAs(latest);
     }
 
     @Test

@@ -8,10 +8,25 @@ import org.springframework.data.repository.query.Param;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface InspectionVersionRepository extends JpaRepository<InspectionVersion, Long> {
 
     Optional<InspectionVersion> findFirstByInspectionIdOrderByVersionNumberDesc(Long inspectionId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select version from InspectionVersion version
+            where version.inspection.id = :inspectionId
+            order by version.versionNumber desc
+            """)
+    List<InspectionVersion> findLatestForUpdate(
+            @Param("inspectionId") Long inspectionId,
+            org.springframework.data.domain.Pageable pageable
+    );
 
     @Query("""
             select new com.empresa.vehicleinspection.repository.InspectionVersionNumber(
