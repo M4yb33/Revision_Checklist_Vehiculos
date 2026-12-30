@@ -1,6 +1,7 @@
 package com.empresa.vehicleinspection.service;
 
 import com.empresa.vehicleinspection.dto.request.AddIncidentRequest;
+import com.empresa.vehicleinspection.dto.request.CompleteInspectionRequest;
 import com.empresa.vehicleinspection.dto.request.InspectionDetailInput;
 import com.empresa.vehicleinspection.dto.request.UpdateInspectionDetailsRequest;
 import com.empresa.vehicleinspection.entity.ChecklistItem;
@@ -8,6 +9,7 @@ import com.empresa.vehicleinspection.entity.ChecklistVersion;
 import com.empresa.vehicleinspection.entity.ChecklistVersionItem;
 import com.empresa.vehicleinspection.entity.Incident;
 import com.empresa.vehicleinspection.entity.Inspection;
+import com.empresa.vehicleinspection.entity.InspectionDetail;
 import com.empresa.vehicleinspection.entity.InspectionResult;
 import com.empresa.vehicleinspection.entity.InspectionStatus;
 import com.empresa.vehicleinspection.entity.InspectionVersion;
@@ -16,6 +18,7 @@ import com.empresa.vehicleinspection.entity.User;
 import com.empresa.vehicleinspection.entity.UserRole;
 import com.empresa.vehicleinspection.exception.BadRequestException;
 import com.empresa.vehicleinspection.exception.ConflictException;
+import com.empresa.vehicleinspection.exception.ResourceNotFoundException;
 import com.empresa.vehicleinspection.repository.ChecklistVersionItemRepository;
 import com.empresa.vehicleinspection.repository.ChecklistVersionRepository;
 import com.empresa.vehicleinspection.repository.DepartmentRepository;
@@ -112,6 +115,11 @@ class InspectionServiceMutationTest {
         lenient().when(inspectionDetailRepository
                 .findByInspectionIdAndInspectionDateOrderByChecklistItemItemNumberAsc(10L, MONDAY))
                 .thenReturn(List.of());
+        lenient().when(inspectionDetailRepository
+                .findByInspectionIdOrderByInspectionDateAscChecklistItemItemNumberAsc(10L))
+                .thenReturn(List.of());
+        lenient().when(inspectionRepository.saveAndFlush(any(Inspection.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(inspectionDetailRepository.saveAllAndFlush(any()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(inspectionVersionRepository.saveAndFlush(any(InspectionVersion.class)))
@@ -131,8 +139,7 @@ class InspectionServiceMutationTest {
         assertThat(response.versionNumber()).isEqualTo(2);
         assertThat(response.savedDetails()).isEqualTo(2);
         assertThat(inspection.getChecklistVersion().getVersionNumber()).isEqualTo(1);
-        ArgumentCaptor<List<com.empresa.vehicleinspection.entity.InspectionDetail>> details =
-                ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<InspectionDetail>> details = ArgumentCaptor.captor();
         verify(inspectionDetailRepository).saveAllAndFlush(details.capture());
         assertThat(details.getValue()).allSatisfy(detail -> {
             assertThat(detail.getRecordedByUser()).isSameAs(actor);
@@ -241,6 +248,166 @@ class InspectionServiceMutationTest {
         verify(inspectionDetailRepository, never()).saveAllAndFlush(any());
     }
 
+    @Test
+    void completingInspectionClosesItAndRecordsActorTimeAndNextVersion() {
+        when(inspectionDetailRepository
+                .findByInspectionIdOrderByInspectionDateAscChecklistItemItemNumberAsc(10L))
+                .thenReturn(List.of(
+                        detail(item1, MONDAY, InspectionResult.GOOD),
+                        detail(item2, MONDAY, InspectionResult.BAD)
+                ));
+
+        var response = service.complete(10L, new CompleteInspectionRequest(1, "Cierre semanal"));
+
+        assertThat(response.inspectionId()).isEqualTo(10L);
+        assertThat(response.status()).isEqualTo(InspectionStatus.COMPLETED);
+        assertThat(response.versionNumber()).isEqualTo(2);
+        assertThat(response.closedAt()).isNotNull();
+        assertThat(response.closedByUserId()).isEqualTo(actor.getId());
+        assertThat(inspection.getStatus()).isEqualTo(InspectionStatus.COMPLETED);
+
+        ArgumentCaptor<InspectionVersion> versions = ArgumentCaptor.forClass(InspectionVersion.class);
+        verify(inspectionVersionRepository).saveAndFlush(versions.capture());
+        assertThat(versions.getValue().getVersionNumber()).isEqualTo(2);
+        assertThat(versions.getValue().getChangeDescription()).isEqualTo("Cierre semanal");
+        assertThat(versions.getValue().getChangedByUser()).isSameAs(actor);
+        assertThat(response.closedAt()).isEqualTo(
+                versions.getValue().getCreatedAt().atOffset(ZoneOffset.UTC).toInstant()
+        );
+        verify(checklistVersionRepository, never()).saveAndFlush(any(ChecklistVersion.class));
+    }
+
+    @Test
+    void completingInspectionRejectsWhenNoInspectionDayIsComplete() {
+        assertThatThrownBy(() -> service.complete(10L, new CompleteInspectionRequest(1, "Cierre")))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("al menos un dia");
+
+        assertThat(inspection.getStatus()).isEqualTo(InspectionStatus.DRAFT);
+        verify(inspectionRepository, never()).saveAndFlush(any(Inspection.class));
+        verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
+    }
+
+    @Test
+    void completingInspectionRejectsAnyIncompleteRegisteredDay() {
+        when(inspectionDetailRepository
+                .findByInspectionIdOrderByInspectionDateAscChecklistItemItemNumberAsc(10L))
+                .thenReturn(List.of(
+                        detail(item1, MONDAY, InspectionResult.GOOD),
+                        detail(item2, MONDAY, InspectionResult.BAD),
+                        detail(item1, MONDAY.plusDays(1), InspectionResult.GOOD)
+                ));
+
+        assertThatThrownBy(() -> service.complete(10L, new CompleteInspectionRequest(1, "Cierre")))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("dias incompletos");
+
+        assertThat(inspection.getStatus()).isEqualTo(InspectionStatus.DRAFT);
+        verify(inspectionRepository, never()).saveAndFlush(any(Inspection.class));
+        verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
+    }
+
+    @Test
+    void completingInspectionRejectsNullResultForRequiredChecklistItem() {
+        when(inspectionDetailRepository
+                .findByInspectionIdOrderByInspectionDateAscChecklistItemItemNumberAsc(10L))
+                .thenReturn(List.of(
+                        detail(item1, MONDAY, InspectionResult.GOOD),
+                        detail(item2, MONDAY, null)
+                ));
+
+        assertThatThrownBy(() -> service.complete(10L, new CompleteInspectionRequest(1, "Cierre")))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("al menos un dia");
+
+        verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
+    }
+
+    @Test
+    void completingInspectionUsesItsAssignedChecklistVersionSnapshot() {
+        when(inspectionDetailRepository
+                .findByInspectionIdOrderByInspectionDateAscChecklistItemItemNumberAsc(10L))
+                .thenReturn(List.of(
+                        detail(item1, MONDAY, InspectionResult.GOOD),
+                        detail(item2, MONDAY, InspectionResult.BAD)
+                ));
+
+        var response = service.complete(10L, new CompleteInspectionRequest(1, "Cierre V1"));
+
+        assertThat(response.status()).isEqualTo(InspectionStatus.COMPLETED);
+        verify(checklistVersionItemRepository).findItemsByChecklistVersionId(3L);
+    }
+
+    @Test
+    void completingNotPerformedInspectionConflicts() {
+        inspection.setStatus(InspectionStatus.NOT_PERFORMED);
+
+        assertThatThrownBy(() -> service.complete(10L, new CompleteInspectionRequest(1, "Cierre")))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("revision cerrada");
+
+        verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
+    }
+
+    @Test
+    void completingInspectionReturnsNotFoundWhenInspectionDoesNotExist() {
+        when(inspectionRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.complete(99L, new CompleteInspectionRequest(1, "Cierre")))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("99");
+
+        verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
+    }
+
+    @Test
+    void completingAlreadyClosedInspectionConflictsWithoutChangingIt() {
+        inspection.setStatus(InspectionStatus.COMPLETED);
+
+        assertThatThrownBy(() -> service.complete(10L, new CompleteInspectionRequest(1, "Cierre")))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("revision cerrada");
+
+        verify(inspectionRepository, never()).saveAndFlush(any(Inspection.class));
+        verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
+    }
+
+    @Test
+    void savingDetailsOnClosedInspectionConflictsBeforeReadingOrSavingDetails() {
+        inspection.setStatus(InspectionStatus.COMPLETED);
+
+        assertThatThrownBy(() -> service.saveDetails(
+                10L,
+                MONDAY,
+                new UpdateInspectionDetailsRequest(1, "Cambio", List.of())
+        ))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("revision cerrada");
+
+        verify(inspectionVersionRepository, never()).findLatestForUpdate(eq(10L), any(Pageable.class));
+        verify(inspectionDetailRepository, never()).saveAllAndFlush(any());
+    }
+
+    @Test
+    void addingIncidentToClosedInspectionConflictsBeforeSavingIncident() {
+        inspection.setStatus(InspectionStatus.COMPLETED);
+
+        assertThatThrownBy(() -> service.addIncident(
+                10L,
+                new AddIncidentRequest(
+                        1,
+                        INCIDENT_UUID,
+                        Instant.parse("2026-12-21T09:00:00Z"),
+                        "Falla"
+                )
+        ))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("revision cerrada");
+
+        verify(incidentRepository, never()).saveAndFlush(any(Incident.class));
+        verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
+    }
+
     private InspectionVersion version(int number) {
         InspectionVersion version = new InspectionVersion();
         version.setId((long) number);
@@ -262,5 +429,16 @@ class InspectionServiceMutationTest {
         ChecklistVersionItem link = new ChecklistVersionItem();
         link.setChecklistItem(item);
         return link;
+    }
+
+    private InspectionDetail detail(ChecklistItem item, LocalDate date, InspectionResult result) {
+        InspectionDetail detail = new InspectionDetail();
+        detail.setInspection(inspection);
+        detail.setChecklistItem(item);
+        detail.setInspectionDate(date);
+        detail.setResult(result);
+        detail.setRecordedByUser(actor);
+        detail.setRecordedAt(LocalDateTime.of(2026, 12, 21, 8, 30));
+        return detail;
     }
 }

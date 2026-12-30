@@ -2,8 +2,10 @@ package com.empresa.vehicleinspection.controller;
 
 import com.empresa.vehicleinspection.dto.response.IncidentResponse;
 import com.empresa.vehicleinspection.dto.response.IncidentWriteResponse;
+import com.empresa.vehicleinspection.dto.response.CompleteInspectionResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionDetailResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionResponse;
+import com.empresa.vehicleinspection.dto.response.InspectionVersionResponse;
 import com.empresa.vehicleinspection.dto.response.UpdateInspectionDetailsResponse;
 import com.empresa.vehicleinspection.entity.InspectionResult;
 import com.empresa.vehicleinspection.entity.InspectionStatus;
@@ -93,7 +95,9 @@ class InspectionControllerTest {
                 .andExpect(jsonPath("$.checklistVersionId").value(1))
                 .andExpect(jsonPath("$.versionNumber").value(1))
                 .andExpect(jsonPath("$.details").doesNotExist())
-                .andExpect(jsonPath("$.incidents").doesNotExist());
+                .andExpect(jsonPath("$.incidents").doesNotExist())
+                .andExpect(jsonPath("$.driverNationalId").doesNotExist())
+                .andExpect(jsonPath("$.inspectorNationalId").doesNotExist());
     }
 
     @Test
@@ -170,7 +174,9 @@ class InspectionControllerTest {
                         .param("to", "2026-12-28"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].licensePlate").value("PBA-1234"));
+                .andExpect(jsonPath("$[0].licensePlate").value("PBA-1234"))
+                .andExpect(jsonPath("$[0].driverNationalId").doesNotExist())
+                .andExpect(jsonPath("$[0].inspectorNationalId").doesNotExist());
     }
 
     @Test
@@ -193,6 +199,8 @@ class InspectionControllerTest {
                 .andExpect(jsonPath("$.details[0].result").value("GOOD"))
                 .andExpect(jsonPath("$.incidents", hasSize(1)))
                 .andExpect(jsonPath("$.incidents[0].occurredAt").value("2026-12-21T08:30:00Z"))
+                .andExpect(jsonPath("$.driverNationalId").doesNotExist())
+                .andExpect(jsonPath("$.inspectorNationalId").doesNotExist())
                 .andExpect(jsonPath("$.timestamp").doesNotExist());
     }
 
@@ -204,6 +212,157 @@ class InspectionControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"))
                 .andExpect(jsonPath("$.timestamp", notNullValue()));
+    }
+
+    @Test
+    void completeReturnsClosureAudit() throws Exception {
+        when(inspectionService.complete(eq(10L), any()))
+                .thenReturn(new CompleteInspectionResponse(
+                        10L,
+                        InspectionStatus.COMPLETED,
+                        3,
+                        Instant.parse("2026-12-21T12:00:00Z"),
+                        1L
+                ));
+
+        mockMvc.perform(post("/api/v1/inspections/10/complete")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "baseVersion": 2,
+                                  "changeDescription": "Cierre semanal"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inspectionId").value(10))
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.versionNumber").value(3))
+                .andExpect(jsonPath("$.closedAt").value("2026-12-21T12:00:00Z"))
+                .andExpect(jsonPath("$.closedByUserId").value(1));
+    }
+
+    @Test
+    void completeReturns404WhenInspectionDoesNotExist() throws Exception {
+        when(inspectionService.complete(eq(99L), any()))
+                .thenThrow(new ResourceNotFoundException("Revision no encontrada: 99"));
+
+        mockMvc.perform(post("/api/v1/inspections/99/complete")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseVersion": 1, "changeDescription": "Cierre"}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void completeReturns400WhenRequestIsInvalid() throws Exception {
+        mockMvc.perform(post("/api/v1/inspections/10/complete")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseVersion": null, "changeDescription": ""}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void completeReturns400WhenBaseVersionIsNotPositive() throws Exception {
+        mockMvc.perform(post("/api/v1/inspections/10/complete")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseVersion": 0, "changeDescription": "Cierre"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("baseVersion"));
+    }
+
+    @Test
+    void completeReturns409WhenBaseVersionIsStale() throws Exception {
+        when(inspectionService.complete(eq(10L), any()))
+                .thenThrow(new ConflictException("CONFLICT", "La revision fue modificada"));
+
+        mockMvc.perform(post("/api/v1/inspections/10/complete")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseVersion": 1, "changeDescription": "Cierre"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+    }
+
+    @Test
+    void getVersionsReturnsAscendingInspectionHistory() throws Exception {
+        when(inspectionService.getVersions(10L)).thenReturn(List.of(
+                new InspectionVersionResponse(
+                        1L, 10L, 1, Instant.parse("2026-12-21T08:00:00Z"),
+                        "Creacion de hoja de revision", 1L, "inspector1"
+                ),
+                new InspectionVersionResponse(
+                        2L, 10L, 2, Instant.parse("2026-12-21T12:00:00Z"),
+                        "Cierre semanal", 1L, "inspector1"
+                )
+        ));
+
+        mockMvc.perform(get("/api/v1/inspections/10/versions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].versionNumber").value(1))
+                .andExpect(jsonPath("$[1].versionNumber").value(2))
+                .andExpect(jsonPath("$[1].changedByUserId").value(1))
+                .andExpect(jsonPath("$[1].changedByUsername").value("inspector1"));
+    }
+
+    @Test
+    void getVersionsReturns404ForMissingInspection() throws Exception {
+        when(inspectionService.getVersions(99L))
+                .thenThrow(new ResourceNotFoundException("Revision no encontrada: 99"));
+
+        mockMvc.perform(get("/api/v1/inspections/99/versions"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void getVersionsReturns400ForNonNumericInspectionId() throws Exception {
+        mockMvc.perform(get("/api/v1/inspections/not-a-number/versions"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void saveDetailsReturns409WhenInspectionIsClosed() throws Exception {
+        when(inspectionService.saveDetails(eq(10L), eq(LocalDate.of(2026, 12, 21)), any()))
+                .thenThrow(new ConflictException("CONFLICT", "No se puede modificar una revision cerrada"));
+
+        mockMvc.perform(put("/api/v1/inspections/10/details/2026-12-21")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "baseVersion": 2,
+                                  "changeDescription": "Cambio",
+                                  "details": []
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+    }
+
+    @Test
+    void addIncidentReturns409WhenInspectionIsClosed() throws Exception {
+        when(inspectionService.addIncident(eq(10L), any()))
+                .thenThrow(new ConflictException("CONFLICT", "No se puede modificar una revision cerrada"));
+
+        mockMvc.perform(post("/api/v1/inspections/10/incidents")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "baseVersion": 2,
+                                  "uuid": "55555555-5555-5555-5555-555555555555",
+                                  "occurredAt": "2026-12-21T09:00:00Z",
+                                  "description": "Falla"
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
     }
 
     @Test
