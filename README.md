@@ -93,9 +93,10 @@ En macOS/Linux:
 ```
 
 Al iniciar con `SPRING_PROFILES_ACTIVE=dev`:
-- Flyway aplica `db/migration` (`V1` esquema, `V2` los 19 ítems + versión 1 del checklist, `V3` ajuste de `users.nid_usr` a `VARCHAR(10)`) y `db/devdata` (`R__dev_seed_data.sql` con datos ficticios).
+- Flyway aplica `db/migration` (`V1` esquema, `V2` los 19 ítems + versión 1, `V3` ajuste de `users.nid_usr` y `V4` snapshots de versiones del checklist + auditoría de resultados/novedades) y `db/devdata` (`R__dev_seed_data.sql` con datos ficticios).
+- `V4` se detiene si encuentra historial de checklist no reconstruible; consulta [el contrato de la API](docs/api-contract.md) para el alcance de snapshots y el acceso de solo lectura disponible mientras no exista el rol administrador.
 - La autenticación siempre se realiza con **cédula ecuatoriana** y JWT (`POST /api/v1/auth/login`); los usuarios ficticios de `dev` sirven para iniciar sesión, **no** reemplazan al login.
-- **Sin perfil `dev`:** solo se ejecutan las migraciones versionadas (`V1`, `V2`, `V3`).
+- **Sin perfil `dev`:** solo se ejecutan las migraciones versionadas (`V1` a `V4`).
 - Para crear nuevas cuentas de inspectores directamente en PostgreSQL (sin registro público), consulta [docs/database/inspector-provisioning.md](docs/database/inspector-provisioning.md).
 
 Credenciales ficticias **solo para entorno `dev`** (cédulas ficticias válidas + claves con hash BCrypt):
@@ -185,7 +186,7 @@ flutter build apk --debug
 2. **Pull Requests:** toda integración a `develop` se hace mediante Pull Request con revisión de la otra persona y con `.\mvnw.cmd test`, `flutter analyze` y `flutter test` en verde. No hacer push directo a `main` ni a `develop`.
 3. **Cambios de base de datos:**
    - **Nunca editar** migraciones ya versionadas (`V1__create_schema.sql`, `V2__seed_checklist_v1.sql`).
-   - Cualquier cambio futuro de esquema debe agregarse en un archivo nuevo (`V3__description.sql`, `V4__...`) y reflejarse en las entidades JPA (`ddl-auto: validate`) y en `AppDatabase` (`onUpgrade`) si aplica a SQLite.
+   - Cualquier cambio futuro de esquema debe agregarse en un archivo nuevo (`V5__description.sql`, `V6__...`) y reflejarse en las entidades JPA (`ddl-auto: validate`) y en `AppDatabase` (`onUpgrade`) si aplica a SQLite.
 4. **Convención de columnas (PostgreSQL y SQLite):**
    - **Columnas propias:** `<atributo en 3 letras>_<código de tabla en 3 letras>` (y clave primaria `id_<código>`), por ejemplo `id_bra`, `nam_bra`, `adr_bra`.
    - **Llaves foráneas:** `<nombre de la llave referenciada>_fk` (ej. `id_bra_fk`). Si la FK representa un rol específico, se agrega el sufijo de rol en 3 letras antes de `_fk` (ej. `id_usr_ins_fk` inspector, `id_usr_cre_fk` creador, `id_usr_rec_fk` quien registra, `id_usr_chg_fk` quien modifica).

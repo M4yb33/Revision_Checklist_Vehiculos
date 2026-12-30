@@ -1,8 +1,10 @@
 package com.empresa.vehicleinspection.controller;
 
 import com.empresa.vehicleinspection.dto.response.IncidentResponse;
+import com.empresa.vehicleinspection.dto.response.IncidentWriteResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionDetailResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionResponse;
+import com.empresa.vehicleinspection.dto.response.UpdateInspectionDetailsResponse;
 import com.empresa.vehicleinspection.entity.InspectionResult;
 import com.empresa.vehicleinspection.entity.InspectionStatus;
 import com.empresa.vehicleinspection.exception.ConflictException;
@@ -34,6 +36,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -44,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class InspectionControllerTest {
 
     private static final UUID INSPECTION_UUID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID INCIDENT_UUID = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final String VALID_BODY = """
             {
               "uuid": "11111111-1111-1111-1111-111111111111",
@@ -175,9 +179,10 @@ class InspectionControllerTest {
                 10L, INSPECTION_UUID, LocalDate.of(2026, 12, 21), InspectionStatus.DRAFT,
                 1L, 1L, "PBA-1234", 1L, 1L, 1L, 2,
                 List.of(new InspectionDetailResponse(100L, 1L, LocalDate.of(2026, 12, 21),
-                        InspectionResult.GOOD, null, 1L)),
+                        InspectionResult.GOOD, null, 1L, Instant.parse("2026-12-21T08:30:00Z"))),
                 List.of(new IncidentResponse(5L, UUID.randomUUID(),
-                        Instant.parse("2026-12-21T08:30:00Z"), "Vehiculo en taller"))
+                        Instant.parse("2026-12-21T08:30:00Z"), "Vehiculo en taller",
+                        Instant.parse("2026-12-21T08:31:00Z"), 1L))
         );
         when(inspectionService.getById(10L)).thenReturn(response);
 
@@ -199,6 +204,86 @@ class InspectionControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"))
                 .andExpect(jsonPath("$.timestamp", notNullValue()));
+    }
+
+    @Test
+    void saveDetailsReturnsInspectionVersionAndSavedCount() throws Exception {
+        when(inspectionService.saveDetails(eq(10L), eq(LocalDate.of(2026, 12, 21)), any()))
+                .thenReturn(new UpdateInspectionDetailsResponse(
+                        10L, LocalDate.of(2026, 12, 21), 2, 2
+                ));
+
+        mockMvc.perform(put("/api/v1/inspections/10/details/2026-12-21")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "baseVersion": 1,
+                                  "changeDescription": "Registro del lunes",
+                                  "details": [
+                                    {"checklistItemId": 1, "result": "GOOD", "comment": null},
+                                    {"checklistItemId": 2, "result": "BAD", "comment": "Desgaste"}
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inspectionId").value(10))
+                .andExpect(jsonPath("$.versionNumber").value(2))
+                .andExpect(jsonPath("$.savedDetails").value(2));
+    }
+
+    @Test
+    void saveDetailsRejectsMissingBaseVersion() throws Exception {
+        mockMvc.perform(put("/api/v1/inspections/10/details/2026-12-21")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "changeDescription": "Registro del lunes",
+                                  "details": []
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("baseVersion"));
+    }
+
+    @Test
+    void addIncidentReturnsCreatedResponseWithAudit() throws Exception {
+        Instant occurredAt = Instant.parse("2026-12-21T09:00:00Z");
+        when(inspectionService.addIncident(eq(10L), any()))
+                .thenReturn(new InspectionService.AddIncidentResult(
+                        new IncidentWriteResponse(
+                                5L, INCIDENT_UUID, 10L, occurredAt, "Falla",
+                                Instant.parse("2026-12-21T09:05:00Z"), 1L, 2
+                        ),
+                        true
+                ));
+
+        mockMvc.perform(post("/api/v1/inspections/10/incidents")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "baseVersion": 1,
+                                  "uuid": "55555555-5555-5555-5555-555555555555",
+                                  "occurredAt": "2026-12-21T09:00:00Z",
+                                  "description": "Falla"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.versionNumber").value(2))
+                .andExpect(jsonPath("$.recordedByUserId").value(1))
+                .andExpect(jsonPath("$.recordedAt").value("2026-12-21T09:05:00Z"));
+    }
+
+    @Test
+    void getIncidentsReturnsStoredRecords() throws Exception {
+        when(inspectionService.getIncidents(10L)).thenReturn(List.of(
+                new IncidentResponse(5L, INCIDENT_UUID, Instant.parse("2026-12-21T09:00:00Z"),
+                        "Falla", Instant.parse("2026-12-21T09:05:00Z"), 1L)
+        ));
+
+        mockMvc.perform(get("/api/v1/inspections/10/incidents"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].recordedByUserId").value(1))
+                .andExpect(jsonPath("$[0].recordedAt").value("2026-12-21T09:05:00Z"));
     }
 
     private InspectionResponse baseResponse() {

@@ -7,6 +7,7 @@ import com.empresa.vehicleinspection.repository.UserRepository;
 import com.empresa.vehicleinspection.security.CurrentUserProvider;
 import com.empresa.vehicleinspection.security.SecurityContextCurrentUserProvider;
 import com.empresa.vehicleinspection.service.InspectionService;
+import com.empresa.vehicleinspection.service.ChecklistVersionService;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
@@ -78,6 +79,9 @@ class AuthControllerTest {
 
     @MockitoBean
     private InspectionService inspectionService;
+
+    @MockitoBean
+    private ChecklistVersionService checklistVersionService;
 
     @Test
     void loginIssuesRealJwtAndMeReturnsLiveProfileFromDatabase() throws Exception {

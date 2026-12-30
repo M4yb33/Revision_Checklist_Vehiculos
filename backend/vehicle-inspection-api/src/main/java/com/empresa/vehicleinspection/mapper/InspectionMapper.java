@@ -46,7 +46,10 @@ public final class InspectionMapper {
                 detail.getInspectionDate(),
                 detail.getResult(),
                 detail.getComment(),
-                detail.getRecordedByUser().getId()
+                detail.getRecordedByUser().getId(),
+                detail.getRecordedAt() == null
+                        ? null
+                        : detail.getRecordedAt().atOffset(ZoneOffset.UTC).toInstant()
         );
     }
 
@@ -55,7 +58,11 @@ public final class InspectionMapper {
                 incident.getId(),
                 incident.getUuid(),
                 incident.getOccurredAt().atOffset(ZoneOffset.UTC).toInstant(),
-                incident.getDescription()
+                incident.getDescription(),
+                incident.getRecordedAt() == null
+                        ? null
+                        : incident.getRecordedAt().atOffset(ZoneOffset.UTC).toInstant(),
+                incident.getRecordedByUser() == null ? null : incident.getRecordedByUser().getId()
         );
     }
 }

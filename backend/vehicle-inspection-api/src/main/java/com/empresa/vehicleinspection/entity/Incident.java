@@ -38,4 +38,11 @@ public class Incident {
 
     @Column(name = "des_inc", nullable = false, length = 1000)
     private String description;
+
+    @Column(name = "cre_inc")
+    private LocalDateTime recordedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_usr_rec_fk")
+    private User recordedByUser;
 }
