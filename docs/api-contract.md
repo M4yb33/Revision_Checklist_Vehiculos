@@ -44,7 +44,7 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 | `401` | `UNAUTHORIZED` | Sin token, token inválido/expirado o credenciales incorrectas |
 | `403` | `FORBIDDEN` | Usuario autenticado sin permisos o cuenta inactiva |
 | `404` | `NOT_FOUND` | Recurso no encontrado |
-| `409` | `CONFLICT`, `DATA_CONFLICT` | Duplicidad de vehículo+semana, `baseVersion` desactualizada o intento de modificar una revisión cerrada (`COMPLETED` o `NOT_PERFORMED`) |
+| `409` | `CONFLICT`, `DATA_CONFLICT` | Duplicidad de vehículo+semana, `baseVersion` desactualizada, intento de modificar una revisión cerrada (`COMPLETED` o `NOT_PERFORMED`) o un cambio del checklist que dejaría cero ítems activos |
 | `500` | `INTERNAL_ERROR` | Error interno inesperado (mensaje genérico seguro) |
 
 ---
@@ -284,7 +284,7 @@ Todos los errores `400`, `401`, `403`, `404`, `409` y `500` devuelven esta estru
 
 Las versiones se generan exclusivamente ante cambios reales de definición: agregar, retirar o modificar un ítem (incluyendo número, descripción o estado). No hay número de versión ingresado por el cliente. Cada versión mantiene su snapshot, descripción del cambio, instante UTC y usuario responsable. Una modificación crea una nueva definición del ítem; no actualiza la fila utilizada por versiones anteriores. Una operación sin diferencias no publica versión.
 
-El backend serializa los cambios con un bloqueo de la fila estable V1 y una restricción de unicidad en el número de versión. Las filas de versión y membresía se guardan en la misma transacción; las versiones no pueden quedar visibles a inspecciones hasta el commit. La versión base debe coincidir con la vigente al publicar; los conflictos se responden `409 CONFLICT`. Los endpoints de escritura no se publican hasta que exista el rol administrador.
+El backend serializa los cambios con un bloqueo pesimista de la fila estable V1. Cada operación de escritura ejecuta el bloqueo, la lectura de la versión vigente y el cálculo de la siguiente versión dentro de la misma transacción; la restricción de unicidad en `versionNumber` actúa como protección adicional. La versión base debe coincidir con la vigente al publicar; los conflictos se responden `409 CONFLICT`. Dejar el checklist sin ítems activos también responde `409 CONFLICT`: la solicitud está bien formada, pero el estado resultante viola una invariante del recurso y no puede publicarse. No es un error de formato o de entrada que corresponda a `400`. Los endpoints de escritura no se publican hasta que exista el rol administrador.
 
 #### `GET /api/v1/checklist/versions` — Listar historial
 - **Auth:** `INSPECTOR`.
@@ -293,10 +293,10 @@ El backend serializa los cambios con un bloqueo de la fila estable V1 y una rest
 
 #### `GET /api/v1/checklist/versions/{versionNumber}` — Consultar snapshot
 - **Auth:** `INSPECTOR`.
-- **Validaciones:** versión positiva existente; devuelve la estructura histórica completa, incluidos ítems inactivos de esa versión.
-- **Errores:** `401`, `404`, `500`.
+- **Validaciones:** `versionNumber` debe ser un entero positivo. Los valores cero, negativos o no numéricos responden `400 INVALID_PARAMETER`; una versión positiva inexistente responde `404`. Devuelve la estructura histórica completa, incluidos ítems inactivos de esa versión.
+- **Errores:** `400` (`INVALID_PARAMETER`), `401`, `404`, `500`.
 
-**Migración V4:** materializa la membresía inicial del V1 actual en `checklist_version_items` y añade la descripción por versión. Si encuentra más versiones o cambios distintos de las altas iniciales que no permiten reconstruir fielmente los snapshots, Flyway aborta y exige reconciliación manual; no inventa definiciones históricas. Las filas previas de detalles/novedades pueden carecer de timestamp/actor de registro porque el esquema anterior no los almacenaba; las nuevas escrituras deben incluir ambos.
+**Migración V4:** materializa la membresía inicial del V1 actual en `checklist_version_items` y añade la descripción por versión. Si encuentra más versiones o cambios distintos de las altas iniciales que no permiten reconstruir fielmente los snapshots, Flyway aborta y exige reconciliación manual; no inventa definiciones históricas. La migración V5 de A2 agrega `mcp_usr` para el cambio obligatorio de contraseña. Las filas previas de detalles/novedades pueden carecer de timestamp/actor de registro porque el esquema anterior no los almacenaba; las nuevas escrituras deben incluir ambos.
 
 ---
 

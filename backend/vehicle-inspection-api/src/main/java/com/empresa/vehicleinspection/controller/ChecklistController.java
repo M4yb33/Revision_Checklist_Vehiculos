@@ -3,6 +3,7 @@ package com.empresa.vehicleinspection.controller;
 import com.empresa.vehicleinspection.dto.response.ChecklistVersionResponse;
 import com.empresa.vehicleinspection.service.ChecklistVersionService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -60,7 +61,8 @@ public class ChecklistController {
     @GetMapping("/versions/{versionNumber}")
     @Operation(
             summary = "Consultar una versión histórica",
-            description = "Devuelve la estructura inmutable de una versión concreta del checklist."
+            description = "Devuelve la estructura inmutable de una versión concreta del checklist. "
+                    + "versionNumber debe ser un entero positivo."
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Snapshot solicitado"),
@@ -70,7 +72,10 @@ public class ChecklistController {
             @ApiResponse(responseCode = "404", description = "Versión no encontrada"),
             @ApiResponse(responseCode = "500", description = "Error interno")
     })
-    public ChecklistVersionResponse getVersion(@PathVariable Integer versionNumber) {
+    public ChecklistVersionResponse getVersion(
+            @Parameter(description = "Positive checklist version number", example = "1")
+            @PathVariable Integer versionNumber
+    ) {
         return checklistVersionService.getVersion(versionNumber);
     }
 }

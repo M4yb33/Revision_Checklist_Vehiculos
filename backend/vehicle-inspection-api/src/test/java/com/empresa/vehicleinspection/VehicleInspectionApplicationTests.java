@@ -55,6 +55,8 @@ class VehicleInspectionApplicationTests {
                 .andExpect(jsonPath("$.paths['/api/v1/checklist/items'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/checklist/items'].post").doesNotExist())
                 .andExpect(jsonPath("$.paths['/api/v1/checklist/versions'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/checklist/versions/{versionNumber}'].get.responses['400']")
+                        .exists())
                 .andExpect(jsonPath("$.paths['/api/v1/inspections/{id}/details/{date}'].put").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/inspections/{id}/incidents'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/inspections/{id}/incidents'].post").exists())

@@ -4,21 +4,26 @@
 -- ==============================================================================
 
 -- 1. Test INSPECTOR users (fictitious valid Ecuadorian cedulas + BCrypt hashes)
+-- Explicitly set mcp_usr because V4 defined DEFAULT FALSE (a coordinated migration after B2's V5
+-- will switch the column default to TRUE for direct SQL provisioning).
+-- 0100000017: ready for standard dev login (mcp_usr = FALSE).
+-- 0100000025: temporary password requiring mandatory change on first login (mcp_usr = TRUE).
+-- ON CONFLICT DO NOTHING ensures existing accounts are never overwritten.
 INSERT INTO users (
     nid_usr, fnm_usr, mnm_usr, lnm_usr, slm_usr,
-    phn_usr, eml_usr, unm_usr, pwd_usr, rol_usr, sta_usr
+    phn_usr, eml_usr, unm_usr, pwd_usr, rol_usr, sta_usr, mcp_usr
 ) VALUES
     (
         '0100000017', 'Carlos', 'Andres', 'Mendoza', 'Paredes',
         '0991112233', 'inspector1@empresa.local', NULL,
         '$2a$10$y81.bt7ohHQ5NVjZ8Rruve7CZsZQUiHnQIDYmU5ZIJLd8fN32OYSq',
-        'INSPECTOR', 'ACTIVE'
+        'INSPECTOR', 'ACTIVE', FALSE
     ),
     (
         '0100000025', 'Maria', 'Fernanda', 'Salazar', 'Vera',
         '0994445566', 'inspector2@empresa.local', NULL,
         '$2a$10$0NhD/U3yY9KRvXYsTZO7qe/GZtKlDQojYuyYnu1mzMNus9tTPnxUq',
-        'INSPECTOR', 'ACTIVE'
+        'INSPECTOR', 'ACTIVE', TRUE
     )
 ON CONFLICT (nid_usr) DO NOTHING;
 

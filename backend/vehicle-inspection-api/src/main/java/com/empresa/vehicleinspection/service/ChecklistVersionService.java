@@ -64,6 +64,11 @@ public class ChecklistVersionService {
 
     @Transactional(readOnly = true)
     public ChecklistVersionResponse getVersion(Integer versionNumber) {
+        if (versionNumber == null || versionNumber <= 0) {
+            throw new BadRequestException(
+                    "INVALID_PARAMETER", "El numero de version debe ser un entero positivo"
+            );
+        }
         ChecklistVersion version = checklistVersionRepository.findByVersionNumber(versionNumber)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Version de checklist no encontrada: " + versionNumber

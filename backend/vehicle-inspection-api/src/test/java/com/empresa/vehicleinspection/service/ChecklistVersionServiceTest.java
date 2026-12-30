@@ -9,7 +9,9 @@ import com.empresa.vehicleinspection.entity.Inspection;
 import com.empresa.vehicleinspection.entity.RecordStatus;
 import com.empresa.vehicleinspection.entity.User;
 import com.empresa.vehicleinspection.entity.UserRole;
+import com.empresa.vehicleinspection.exception.BadRequestException;
 import com.empresa.vehicleinspection.exception.ConflictException;
+import com.empresa.vehicleinspection.exception.ResourceNotFoundException;
 import com.empresa.vehicleinspection.repository.ChecklistChangeRepository;
 import com.empresa.vehicleinspection.repository.ChecklistItemRepository;
 import com.empresa.vehicleinspection.repository.ChecklistVersionItemRepository;
@@ -20,6 +22,8 @@ import com.empresa.vehicleinspection.security.CurrentUserProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -132,6 +136,86 @@ class ChecklistVersionServiceTest {
         verify(checklistChangeRepository).save(change.capture());
         assertThat(change.getValue().getChangeType()).isEqualTo(ChecklistChangeType.ADDED);
         assertThat(change.getValue().getChecklistVersion().getVersionNumber()).isEqualTo(2);
+    }
+
+    @Test
+    void getCurrentVersionReturnsLatestVersionWithOnlyActiveItems() {
+        ChecklistVersion latest = version(2L, 2);
+        ChecklistItem inactiveItem = item(2L, 2, "Estado de luces");
+        inactiveItem.setStatus(RecordStatus.INACTIVE);
+        latestVersion.set(latest);
+        versionItems.put(2L, List.of(link(latest, firstItem), link(latest, inactiveItem)));
+        when(checklistVersionRepository.findFirstByOrderByVersionNumberDesc())
+                .thenReturn(Optional.of(latest));
+
+        var response = service.getCurrentVersion();
+
+        assertThat(response.versionNumber()).isEqualTo(2);
+        assertThat(response.items()).extracting(item -> item.id()).containsExactly(firstItem.getId());
+    }
+
+    @Test
+    void getCurrentVersionReturnsNotFoundWhenThereAreNoVersions() {
+        when(checklistVersionRepository.findFirstByOrderByVersionNumberDesc()).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getCurrentVersion())
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void getVersionReturnsRequestedSnapshotIncludingInactiveItems() {
+        ChecklistItem inactiveItem = item(2L, 2, "Estado de luces");
+        inactiveItem.setStatus(RecordStatus.INACTIVE);
+        versionItems.put(1L, List.of(link(initialVersion, firstItem), link(initialVersion, inactiveItem)));
+        when(checklistVersionRepository.findByVersionNumber(1)).thenReturn(Optional.of(initialVersion));
+
+        var response = service.getVersion(1);
+
+        assertThat(response.versionNumber()).isEqualTo(1);
+        assertThat(response.items()).extracting(item -> item.status())
+                .containsExactly(RecordStatus.ACTIVE, RecordStatus.INACTIVE);
+    }
+
+    @Test
+    void getVersionReturnsNotFoundWhenVersionDoesNotExist() {
+        when(checklistVersionRepository.findByVersionNumber(3)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getVersion(3))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void getVersionsReturnsOrderedSnapshotsIncludingInactiveItems() {
+        ChecklistVersion secondVersion = version(2L, 2);
+        ChecklistItem inactiveItem = item(2L, 2, "Estado de luces");
+        inactiveItem.setStatus(RecordStatus.INACTIVE);
+        versionItems.put(1L, List.of(link(initialVersion, firstItem)));
+        versionItems.put(2L, List.of(link(secondVersion, firstItem), link(secondVersion, inactiveItem)));
+        when(checklistVersionRepository.findAllByOrderByVersionNumberAsc())
+                .thenReturn(List.of(initialVersion, secondVersion));
+
+        var responses = service.getVersions();
+
+        assertThat(responses).extracting(response -> response.versionNumber()).containsExactly(1, 2);
+        assertThat(responses.get(1).items()).extracting(item -> item.status())
+                .containsExactly(RecordStatus.ACTIVE, RecordStatus.INACTIVE);
+    }
+
+    @Test
+    void getVersionsReturnsEmptyListWhenNoVersionsExist() {
+        when(checklistVersionRepository.findAllByOrderByVersionNumberAsc()).thenReturn(List.of());
+
+        assertThat(service.getVersions()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -1})
+    void getVersionRejectsNonPositiveVersionNumbers(int versionNumber) {
+        assertThatThrownBy(() -> service.getVersion(versionNumber))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("entero positivo");
+
+        verify(checklistVersionRepository, never()).findByVersionNumber(versionNumber);
     }
 
     @Test
