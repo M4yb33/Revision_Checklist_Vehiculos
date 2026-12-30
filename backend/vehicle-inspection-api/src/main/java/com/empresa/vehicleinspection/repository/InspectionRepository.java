@@ -21,6 +21,10 @@ public interface InspectionRepository extends JpaRepository<Inspection, Long>, J
     @EntityGraph(attributePaths = {"department", "vehicle", "driver", "inspector", "checklistVersion"})
     Optional<Inspection> findByUuid(UUID uuid);
 
+    @Override
+    @EntityGraph(attributePaths = {"department", "vehicle", "driver", "inspector", "checklistVersion"})
+    Optional<Inspection> findById(Long id);
+
     Optional<Inspection> findByVehicleIdAndWeekStartDate(Long vehicleId, LocalDate weekStartDate);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

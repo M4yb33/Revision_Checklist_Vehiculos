@@ -139,8 +139,7 @@ class InspectionServiceMutationTest {
         assertThat(response.versionNumber()).isEqualTo(2);
         assertThat(response.savedDetails()).isEqualTo(2);
         assertThat(inspection.getChecklistVersion().getVersionNumber()).isEqualTo(1);
-        ArgumentCaptor<List<com.empresa.vehicleinspection.entity.InspectionDetail>> details =
-                ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<InspectionDetail>> details = ArgumentCaptor.captor();
         verify(inspectionDetailRepository).saveAllAndFlush(details.capture());
         assertThat(details.getValue()).allSatisfy(detail -> {
             assertThat(detail.getRecordedByUser()).isSameAs(actor);
@@ -305,6 +304,48 @@ class InspectionServiceMutationTest {
 
         assertThat(inspection.getStatus()).isEqualTo(InspectionStatus.DRAFT);
         verify(inspectionRepository, never()).saveAndFlush(any(Inspection.class));
+        verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
+    }
+
+    @Test
+    void completingInspectionRejectsNullResultForRequiredChecklistItem() {
+        when(inspectionDetailRepository
+                .findByInspectionIdOrderByInspectionDateAscChecklistItemItemNumberAsc(10L))
+                .thenReturn(List.of(
+                        detail(item1, MONDAY, InspectionResult.GOOD),
+                        detail(item2, MONDAY, null)
+                ));
+
+        assertThatThrownBy(() -> service.complete(10L, new CompleteInspectionRequest(1, "Cierre")))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("al menos un dia");
+
+        verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
+    }
+
+    @Test
+    void completingInspectionUsesItsAssignedChecklistVersionSnapshot() {
+        when(inspectionDetailRepository
+                .findByInspectionIdOrderByInspectionDateAscChecklistItemItemNumberAsc(10L))
+                .thenReturn(List.of(
+                        detail(item1, MONDAY, InspectionResult.GOOD),
+                        detail(item2, MONDAY, InspectionResult.BAD)
+                ));
+
+        var response = service.complete(10L, new CompleteInspectionRequest(1, "Cierre V1"));
+
+        assertThat(response.status()).isEqualTo(InspectionStatus.COMPLETED);
+        verify(checklistVersionItemRepository).findItemsByChecklistVersionId(3L);
+    }
+
+    @Test
+    void completingNotPerformedInspectionConflicts() {
+        inspection.setStatus(InspectionStatus.NOT_PERFORMED);
+
+        assertThatThrownBy(() -> service.complete(10L, new CompleteInspectionRequest(1, "Cierre")))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("revision cerrada");
+
         verify(inspectionVersionRepository, never()).saveAndFlush(any(InspectionVersion.class));
     }
 

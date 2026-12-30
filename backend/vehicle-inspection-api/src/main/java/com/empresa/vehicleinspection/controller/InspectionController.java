@@ -192,6 +192,7 @@ public class InspectionController {
                     )
             ),
             @ApiResponse(responseCode = "401", description = "Autenticación requerida"),
+            @ApiResponse(responseCode = "400", description = "El ID de la inspección no es un número válido"),
             @ApiResponse(
                     responseCode = "404",
                     description = "Inspección no encontrada",

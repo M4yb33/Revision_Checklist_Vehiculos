@@ -1,22 +1,23 @@
 package com.empresa.vehicleinspection.repository;
 
 import com.empresa.vehicleinspection.entity.InspectionVersion;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import jakarta.persistence.LockModeType;
-import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 public interface InspectionVersionRepository extends JpaRepository<InspectionVersion, Long> {
 
     Optional<InspectionVersion> findFirstByInspectionIdOrderByVersionNumberDesc(Long inspectionId);
 
+    @EntityGraph(attributePaths = "changedByUser")
     List<InspectionVersion> findByInspectionIdOrderByVersionNumberAsc(Long inspectionId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -27,7 +28,7 @@ public interface InspectionVersionRepository extends JpaRepository<InspectionVer
             """)
     List<InspectionVersion> findLatestForUpdate(
             @Param("inspectionId") Long inspectionId,
-            org.springframework.data.domain.Pageable pageable
+            Pageable pageable
     );
 
     @Query("""

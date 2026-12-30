@@ -404,15 +404,7 @@ public class InspectionService {
             throw new ResourceNotFoundException("Revision no encontrada: " + inspectionId);
         }
         return inspectionVersionRepository.findByInspectionIdOrderByVersionNumberAsc(inspectionId).stream()
-                .map(version -> new InspectionVersionResponse(
-                        version.getId(),
-                        version.getInspection().getId(),
-                        version.getVersionNumber(),
-                        version.getCreatedAt().atOffset(ZoneOffset.UTC).toInstant(),
-                        version.getChangeDescription(),
-                        version.getChangedByUser().getId(),
-                        version.getChangedByUser().getUsername()
-                ))
+                .map(InspectionMapper::toVersionResponse)
                 .toList();
     }
 

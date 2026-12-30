@@ -3,10 +3,12 @@ package com.empresa.vehicleinspection.mapper;
 import com.empresa.vehicleinspection.dto.response.IncidentResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionDetailResponse;
 import com.empresa.vehicleinspection.dto.response.InspectionResponse;
+import com.empresa.vehicleinspection.dto.response.InspectionVersionResponse;
 import com.empresa.vehicleinspection.entity.Incident;
 import com.empresa.vehicleinspection.entity.Inspection;
 import com.empresa.vehicleinspection.entity.InspectionDetail;
 import com.empresa.vehicleinspection.entity.InspectionVersion;
+import com.empresa.vehicleinspection.entity.User;
 
 import java.time.ZoneOffset;
 import java.util.List;
@@ -48,18 +50,38 @@ public final class InspectionMapper {
                         inspection.getDriver().getLastName(),
                         inspection.getDriver().getSecondLastName()
                 ),
-                inspection.getDriver().getNationalId(),
                 fullName(
                         inspection.getInspector().getFirstName(),
                         inspection.getInspector().getMiddleName(),
                         inspection.getInspector().getLastName(),
                         inspection.getInspector().getSecondLastName()
                 ),
-                inspection.getInspector().getNationalId(),
                 closingVersion == null
                         ? null
                         : closingVersion.getCreatedAt().atOffset(ZoneOffset.UTC).toInstant(),
                 closingVersion == null ? null : closingVersion.getChangedByUser().getId()
+        );
+    }
+
+    public static InspectionVersionResponse toVersionResponse(InspectionVersion version) {
+        User actor = version.getChangedByUser();
+        String username = actor.getUsername();
+        String displayName = username == null || username.isBlank()
+                ? fullName(
+                        actor.getFirstName(),
+                        actor.getMiddleName(),
+                        actor.getLastName(),
+                        actor.getSecondLastName()
+                )
+                : username.trim();
+        return new InspectionVersionResponse(
+                version.getId(),
+                version.getInspection().getId(),
+                version.getVersionNumber(),
+                version.getCreatedAt().atOffset(ZoneOffset.UTC).toInstant(),
+                version.getChangeDescription(),
+                actor.getId(),
+                displayName.isBlank() ? null : displayName
         );
     }
 

@@ -26,9 +26,7 @@ public record InspectionResponse(
         String departmentName,
         String vehicleNumber,
         String driverName,
-        String driverNationalId,
         String inspectorName,
-        String inspectorNationalId,
         Instant closedAt,
         Long closedByUserId
 ) {
@@ -61,8 +59,6 @@ public record InspectionResponse(
                 versionNumber,
                 details,
                 incidents,
-                null,
-                null,
                 null,
                 null,
                 null,

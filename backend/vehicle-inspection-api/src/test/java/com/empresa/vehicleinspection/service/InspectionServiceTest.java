@@ -327,7 +327,8 @@ class InspectionServiceTest {
 
     @Test
     void listReturnsEmptyWhenNoInspectionsMatch() {
-        when(inspectionRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
+        when(inspectionRepository.findAll(
+                org.mockito.ArgumentMatchers.<Specification<Inspection>>any(),
                 any(org.springframework.data.domain.Sort.class))).thenReturn(List.of());
 
         assertThat(service.list(null, null, null, null, null)).isEmpty();
@@ -337,7 +338,10 @@ class InspectionServiceTest {
     void listLoadsVersionsInOneBatchForAllInspections() {
         Inspection first = inspectionEntity(10L);
         Inspection second = inspectionEntity(11L);
-        when(inspectionRepository.findAll(any(Specification.class), any(Sort.class)))
+        when(inspectionRepository.findAll(
+                org.mockito.ArgumentMatchers.<Specification<Inspection>>any(),
+                any(Sort.class)
+        ))
                 .thenReturn(List.of(first, second));
         when(inspectionVersionRepository.findLatestVersionNumbers(List.of(10L, 11L)))
                 .thenReturn(List.of(new InspectionVersionNumber(10L, 2), new InspectionVersionNumber(11L, 4)));
@@ -384,9 +388,7 @@ class InspectionServiceTest {
         assertThat(response.vehicleNumber()).isEqualTo("VEH-001");
         assertThat(response.licensePlate()).isEqualTo("PBA-1234");
         assertThat(response.driverName()).isEqualTo("Jorge Luis Paredes Gomez");
-        assertThat(response.driverNationalId()).isEqualTo("1711223344");
         assertThat(response.inspectorName()).isEqualTo("Carlos Mendoza");
-        assertThat(response.inspectorNationalId()).isEqualTo("0100000017");
         assertThat(response.closedAt()).isEqualTo(
                 Instant.parse("2026-12-21T12:00:00Z")
         );
@@ -420,6 +422,24 @@ class InspectionServiceTest {
         assertThat(responses.get(1).createdAt()).isEqualTo(Instant.parse("2026-12-21T12:00:00Z"));
         assertThat(responses.get(1).changedByUserId()).isEqualTo(inspector.getId());
         assertThat(responses.get(1).changedByUsername()).isEqualTo("inspector1");
+    }
+
+    @Test
+    void getVersionsUsesFullNameWhenChangedByUsernameIsNull() {
+        inspector.setUsername(null);
+        Inspection inspection = inspectionEntity(10L);
+        InspectionVersion version = version(1);
+        version.setInspection(inspection);
+        version.setCreatedAt(LocalDateTime.of(2026, 12, 21, 8, 0));
+        version.setChangedByUser(inspector);
+        when(inspectionRepository.existsById(10L)).thenReturn(true);
+        when(inspectionVersionRepository.findByInspectionIdOrderByVersionNumberAsc(10L))
+                .thenReturn(List.of(version));
+
+        var responses = service.getVersions(10L);
+
+        assertThat(responses.get(0).changedByUsername()).isEqualTo("Carlos Mendoza");
+        assertThat(responses.get(0).changedByUsername()).isNotEqualTo(inspector.getNationalId());
     }
 
     @Test
