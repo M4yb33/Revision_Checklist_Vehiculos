@@ -35,7 +35,10 @@ public record UserProfileResponse(
         UserRole role,
 
         @Schema(description = "Indica si la cuenta está activa", example = "true")
-        boolean active
+        boolean active,
+
+        @Schema(description = "Indica si el inspector debe cambiar su contraseña temporal antes de continuar", example = "false")
+        boolean mustChangePassword
 ) {
     /**
      * Builds a profile DTO from a {@link User} entity, safely handling optional null fields.
@@ -49,7 +52,8 @@ public record UserProfileResponse(
                 user.getEmail(),
                 user.getPhone(),
                 user.getRole(),
-                user.getStatus() == RecordStatus.ACTIVE
+                user.getStatus() == RecordStatus.ACTIVE,
+                user.isMustChangePassword()
         );
     }
 }

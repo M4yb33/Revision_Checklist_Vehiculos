@@ -11,6 +11,20 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
 
+/**
+ * Persistent inspector account mapped to the {@code users} table.
+ *
+ * <p>Accounts are provisioned internally by authorized EMAPA personnel with a temporary BCrypt
+ * password (there is no public self-registration). New Java instances start with
+ * {@code mustChangePassword = true} so newly created accounts must set a permanent password on
+ * first login.
+ *
+ * <p>Database note: existing rows loaded from PostgreSQL keep their stored {@code mcp_usr} value,
+ * and {@code AuthService.changePassword} switches it to {@code false} after a valid change.
+ * Because V4 created {@code mcp_usr} with {@code DEFAULT FALSE}, direct SQL inserts must still
+ * pass {@code mcp_usr = TRUE} until a coordinated migration after B2's V5 executes
+ * {@code ALTER TABLE users ALTER COLUMN mcp_usr SET DEFAULT TRUE}.
+ */
 @Getter
 @Setter
 @Entity
@@ -56,4 +70,11 @@ public class User {
     @Enumerated(EnumType.STRING)
     @Column(name = "sta_usr", nullable = false, length = 20)
     private RecordStatus status;
+
+    /**
+     * Requires the inspector to replace a temporary password before accessing protected endpoints.
+     * Defaults to {@code true} for new instances; cleared to {@code false} on password change.
+     */
+    @Column(name = "mcp_usr", nullable = false)
+    private boolean mustChangePassword = true;
 }
